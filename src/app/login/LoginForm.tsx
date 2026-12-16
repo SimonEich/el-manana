@@ -11,6 +11,7 @@ export default function LoginForm() {
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">(() =>
     new URLSearchParams(window.location.search).has("fehler") ? "error" : "idle",
   );
+  const [reason, setReason] = useState<string | null>(() => new URLSearchParams(window.location.search).get("fehler"));
 
   const redirectTo = `${window.location.origin}/auth/callback`;
 
@@ -21,7 +22,13 @@ export default function LoginForm() {
       email: email.trim(),
       options: { emailRedirectTo: redirectTo },
     });
-    setState(error ? "error" : "sent");
+    if (error) {
+      console.error("Login-Mail fehlgeschlagen", error);
+      setReason(error.code ?? (error.status === 429 ? "over_email_send_rate_limit" : error.message));
+      setState("error");
+    } else {
+      setState("sent");
+    }
   }
 
   if (!supabaseConfigured) {
@@ -64,8 +71,22 @@ export default function LoginForm() {
       )}
 
       {state === "error" && (
-        <p className="text-sm text-red-600 dark:text-red-400">Anmeldung fehlgeschlagen. Bitte noch einmal versuchen.</p>
+        <p className="text-sm text-red-600 dark:text-red-400">{explain(reason)}</p>
       )}
     </div>
   );
+}
+
+/** Fehlercodes von Supabase in verständliche Hinweise übersetzen. */
+function explain(reason: string | null): string {
+  const r = (reason ?? "").toLowerCase();
+  if (r.includes("rate_limit") || r.includes("rate limit") || r.includes("429"))
+    return "Zu viele Login-Mails in kurzer Zeit. Supabase verschickt nur wenige Mails pro Stunde – bitte etwas warten.";
+  if (r.includes("otp_expired") || r.includes("expired") || r === "access_denied")
+    return "Der Link ist abgelaufen oder wurde schon benutzt. Fordere einen neuen an und klicke nur einmal darauf.";
+  if (r.includes("verifier") || r.includes("pkce") || r.includes("flow_state"))
+    return "Öffne den Link im selben Browser, in dem du ihn angefordert hast (nicht in einer anderen App oder auf einem anderen Gerät).";
+  if (r === "kein_code") return "Der Link war unvollständig. Fordere bitte einen neuen an.";
+  if (r === "1" || r === "") return "Anmeldung fehlgeschlagen. Bitte noch einmal versuchen.";
+  return `Anmeldung fehlgeschlagen (${reason}). Bitte noch einmal versuchen.`;
 }
