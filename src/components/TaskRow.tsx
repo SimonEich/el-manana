@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { Task, TaskSize } from "@/lib/db";
 import { addDays, formatDayShort, today } from "@/lib/dates";
 import { deleteTask, moveTask, setTaskSize, toggleTask, updateTask } from "@/lib/repo";
+import { useDismiss } from "./useDismiss";
 
 const SIZES: TaskSize[] = ["S", "M", "L"];
 
@@ -20,6 +21,9 @@ export default function TaskRow({
   const [title, setTitle] = useState(task.title);
   const [prevTitle, setPrevTitle] = useState(task.title);
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  useDismiss(menuRef, menuOpen, closeMenu);
   const done = task.status === "done";
 
   // Änderungen von anderen Geräten übernehmen.
@@ -76,7 +80,7 @@ export default function TaskRow({
         ))}
       </div>
 
-      <div className="relative shrink-0">
+      <div ref={menuRef} className="relative shrink-0">
         <button
           type="button"
           onClick={() => setMenuOpen((o) => !o)}
