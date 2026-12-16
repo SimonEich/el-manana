@@ -140,6 +140,41 @@ export async function ensureTopic(name: string): Promise<string | null> {
   return id;
 }
 
+/**
+ * Thema umbenennen. Gibt es den neuen Namen schon als anderes Thema,
+ * werden beide zusammengeführt (Notizen wandern ins bestehende Thema).
+ */
+export async function renameTopic(id: string, name: string): Promise<"renamed" | "merged" | "unchanged"> {
+  const clean = name.trim();
+  const topics = await allTopics();
+  const self = topics.find((t) => t.id === id);
+  if (!clean || !self || clean === self.name) return "unchanged";
+  const other = topics.find((t) => t.id !== id && t.name.toLowerCase() === clean.toLowerCase());
+  if (other) {
+    await moveNotesToTopic(id, other.id);
+    await db.topics.update(id, { deleted_at: nowIso(), ...stamp() });
+    requestSync();
+    return "merged";
+  }
+  await db.topics.update(id, { name: clean, ...stamp() });
+  requestSync();
+  return "renamed";
+}
+
+/** Thema löschen. Die Notizen bleiben erhalten und haben danach kein Thema mehr. */
+export async function deleteTopic(id: string) {
+  await moveNotesToTopic(id, null);
+  await db.topics.update(id, { deleted_at: nowIso(), ...stamp() });
+  requestSync();
+}
+
+async function moveNotesToTopic(fromId: string, toId: string | null) {
+  const notes = await db.notes.where("user_id").equals(uid()).filter((n) => n.topic_id === fromId).toArray();
+  await db.transaction("rw", db.notes, async () => {
+    for (const n of notes) await db.notes.update(n.id, { topic_id: toId, ...stamp() });
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Notizen
 // ---------------------------------------------------------------------------

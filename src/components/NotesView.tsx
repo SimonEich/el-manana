@@ -1,11 +1,12 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { db, type Note, type NoteImage } from "@/lib/db";
 import { formatDayShort } from "@/lib/dates";
-import { allNotes, allTopics } from "@/lib/repo";
+import { allNotes, allTopics, deleteTopic, renameTopic } from "@/lib/repo";
 import { ImageThumb } from "./NoteCard";
+import { useDismiss } from "./useDismiss";
 
 const NO_TOPIC = "__ohne__";
 
@@ -80,10 +81,20 @@ export default function NotesView({ onOpenDay }: { onOpenDay: (day: string) => v
 
       {ordered.map((group) => (
         <section key={group.key}>
-          <h2 className="mb-3 flex items-baseline gap-2 text-sm font-semibold uppercase tracking-wide text-neutral-500">
-            {group.name}
-            <span className="font-normal normal-case text-neutral-400">{group.notes.length}</span>
-          </h2>
+          {group.key === NO_TOPIC ? (
+            <h2 className="mb-3 flex items-baseline gap-2 text-sm font-semibold uppercase tracking-wide text-neutral-500">
+              {group.name}
+              <span className="font-normal normal-case text-neutral-400">{group.notes.length}</span>
+            </h2>
+          ) : (
+            <TopicHeading
+              id={group.key}
+              name={group.name}
+              count={notes.filter((n) => n.topic_id === group.key).length}
+              shown={group.notes.length}
+              onGone={() => setTopicFilter((f) => (f === group.key ? null : f))}
+            />
+          )}
           <div className="flex flex-col gap-3">
             {group.notes.map((n) => (
               <article
@@ -114,6 +125,110 @@ export default function NotesView({ onOpenDay }: { onOpenDay: (day: string) => v
           </div>
         </section>
       ))}
+    </div>
+  );
+}
+
+/** Themen-Überschrift mit Menü zum Umbenennen und Löschen. */
+function TopicHeading({
+  id,
+  name,
+  count,
+  shown,
+  onGone,
+}: {
+  id: string;
+  name: string;
+  /** alle Notizen des Themas */
+  count: number;
+  /** davon gerade sichtbar (Suche) */
+  shown: number;
+  onGone: () => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(name);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  useDismiss(menuRef, menuOpen, closeMenu);
+
+  async function save() {
+    setEditing(false);
+    const result = await renameTopic(id, draft);
+    if (result === "merged") onGone();
+  }
+
+  async function remove() {
+    setMenuOpen(false);
+    const what =
+      count === 1
+        ? "Die Notiz bleibt erhalten und landet unter „Ohne Thema“."
+        : `Die ${count} Notizen bleiben erhalten und landen unter „Ohne Thema“.`;
+    if (!confirm(`Thema „${name}“ löschen?\n${what}`)) return;
+    await deleteTopic(id);
+    onGone();
+  }
+
+  if (editing) {
+    return (
+      <input
+        autoFocus
+        onFocus={(e) => e.currentTarget.select()}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={() => void save()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
+          if (e.key === "Escape") {
+            setDraft(name);
+            setEditing(false);
+          }
+        }}
+        aria-label="Neuer Name für das Thema"
+        className="mb-3 w-full max-w-xs rounded-lg border border-orange-400/60 bg-white px-2 py-1 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-orange-500/40 dark:bg-neutral-900"
+      />
+    );
+  }
+
+  return (
+    <div className="mb-3 flex items-center gap-2">
+      <h2 className="flex items-baseline gap-2 text-sm font-semibold uppercase tracking-wide text-neutral-500">
+        {name}
+        <span className="font-normal normal-case text-neutral-400">{shown}</span>
+      </h2>
+      <div ref={menuRef} className="relative">
+        <button
+          type="button"
+          onClick={() => setMenuOpen((o) => !o)}
+          aria-label={`Thema „${name}“ bearbeiten`}
+          aria-expanded={menuOpen}
+          className="flex h-6 w-6 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-200 dark:hover:bg-neutral-800"
+        >
+          ⋯
+        </button>
+        {menuOpen && (
+          <div className="absolute left-0 z-10 mt-1 w-40 overflow-hidden rounded-xl border border-black/10 bg-white text-sm shadow-lg dark:border-white/10 dark:bg-neutral-900">
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                setDraft(name);
+                setEditing(true);
+              }}
+              className="block w-full px-3 py-2 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            >
+              Umbenennen
+            </button>
+            <button
+              type="button"
+              onClick={() => void remove()}
+              className="block w-full px-3 py-2 text-left text-red-600 hover:bg-neutral-100 dark:text-red-400 dark:hover:bg-neutral-800"
+            >
+              Löschen
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
