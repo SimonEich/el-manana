@@ -2,9 +2,20 @@
 
 Drei Aufgaben pro Tag, Notizen dazu – auf allen Geräten, auch offline. Details: [SPEC.md](SPEC.md).
 
-**Stand: Phase 1 + 3** – Login per E-Mail-Link, Tagesansicht (3 Aufgaben, Notizen mit Thema, Bilder per Cmd+V), Backlog,
+**Stand: Phase 1–3** – Login per E-Mail-Link, Tagesansicht (3 Aufgaben, Notizen mit Thema, Bilder per Cmd+V), Backlog,
 Wochenansicht (KW) mit offenen Aufgaben der Vorwoche, Notizen nach Themen mit Suche,
-lokale Datenbank mit Sync zu Supabase. PWA/Offline-Start (Phase 2) und KI (Phase 4–5) folgen.
+lokale Datenbank mit Sync zu Supabase, installierbar als App (PWA) und startet auch offline.
+KI (Phase 4–5) folgt.
+
+Live: https://el-manana.vercel.app
+
+## Als App installieren
+- **iPhone (Safari):** Teilen-Symbol → „Zum Home-Bildschirm“
+- **Android (Chrome):** Menü ⋮ → „App installieren“
+- **Mac/PC (Chrome/Edge):** Installieren-Symbol rechts in der Adresszeile
+
+Einmal mit Internet öffnen und anmelden – danach startet die App auch offline.
+Änderungen werden synchronisiert, sobald wieder Internet da ist.
 
 ## Einrichtung
 
@@ -29,5 +40,7 @@ Dann http://localhost:3000 öffnen.
 - `src/lib/sync.ts` – Abgleich mit Supabase (Push der geänderten Zeilen, Pull per Zeitstempel, Realtime)
 - `src/lib/repo.ts` – Aktionen: Aufgaben, Notizen, Themen, Bilder (inkl. 3-Aufgaben-Regel)
 - `src/proxy.ts` – Session-Erneuerung und Weiterleitung zu `/login`
+- `public/sw.js` – Service Worker: App-Dateien für den Offline-Start (nur im Production-Build aktiv)
+- `src/app/manifest.ts` – Web-App-Manifest (Name, Icons, Vollbild)
 - `src/components/` – Oberfläche (Tag, Backlog, Aufgaben, Notizen)
 # El-Ma-ana

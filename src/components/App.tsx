@@ -29,10 +29,26 @@ export default function App() {
     const apply = (id: string | null) => {
       setCurrentUser(id);
       setUserId(id);
+      writeLastUser(id);
     };
-    supabase.auth.getSession().then(({ data }) => apply(data.session?.user.id ?? null));
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      apply(session?.user.id ?? null);
+    // Offline kann das Login-Token nicht erneuert werden. Dann mit dem zuletzt angemeldeten
+    // Nutzer lokal weiterarbeiten; der Sync holt die Anmeldung nach, sobald Internet da ist.
+    const applyOrKeepOffline = (id: string | null, failed: boolean) => {
+      const last = readLastUser();
+      if (!id && last && (failed || !navigator.onLine)) {
+        setCurrentUser(last);
+        setUserId(last);
+      } else {
+        apply(id);
+      }
+    };
+    supabase.auth
+      .getSession()
+      .then(({ data, error }) => applyOrKeepOffline(data.session?.user.id ?? null, Boolean(error)))
+      .catch(() => applyOrKeepOffline(null, true));
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "SIGNED_OUT") apply(null);
+      else applyOrKeepOffline(session?.user.id ?? null, false);
     });
     return () => data.subscription.unsubscribe();
   }, []);
@@ -63,7 +79,8 @@ export default function App() {
   }
 
   async function signOut() {
-    await getSupabase().auth.signOut();
+    writeLastUser(null);
+    await getSupabase().auth.signOut().catch(() => undefined);
     await clearLocalData();
     window.location.replace("/login");
   }
@@ -181,4 +198,23 @@ function SyncBadge() {
       )}
     </>
   );
+}
+
+const LAST_USER_KEY = "el-manana:last-user";
+
+function readLastUser(): string | null {
+  try {
+    return localStorage.getItem(LAST_USER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeLastUser(id: string | null) {
+  try {
+    if (id) localStorage.setItem(LAST_USER_KEY, id);
+    else localStorage.removeItem(LAST_USER_KEY);
+  } catch {
+    // privater Modus o. Ä. – dann gibt es eben keinen Offline-Fallback
+  }
 }
