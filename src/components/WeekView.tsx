@@ -83,14 +83,17 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
             return (
               <li
                 key={d}
-                className={`rounded-xl border p-3 ${
+                onClick={() => onOpenDay(d)}
+                title="Tag öffnen"
+                className={`cursor-pointer rounded-xl border p-3 transition-colors hover:border-orange-400/60 ${
                   weekend
                     ? "border-violet-200 bg-violet-50/60 dark:border-violet-900/50 dark:bg-violet-950/20"
                     : "border-black/10 bg-white dark:border-white/10 dark:bg-neutral-900"
                 } ${isToday ? "ring-2 ring-orange-500/50" : ""}`}
               >
                 <div className="mb-1 flex items-center justify-between gap-2">
-                  <button type="button" onClick={() => onOpenDay(d)} className="text-sm font-semibold hover:underline">
+                  {/* Klick wird von der ganzen Karte behandelt; der Button bleibt für die Tastatur. */}
+                  <button type="button" className="text-sm font-semibold hover:underline">
                     {formatDayShort(d)}
                     {isToday && <span className="ml-2 text-xs font-medium text-orange-600">Heute</span>}
                   </button>
@@ -108,6 +111,7 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
                           type="checkbox"
                           checked={t.status === "done"}
                           onChange={() => void toggleTask(t)}
+                          onClick={(e) => e.stopPropagation()}
                           aria-label={t.title}
                           className="h-4 w-4 shrink-0 accent-orange-600"
                         />
