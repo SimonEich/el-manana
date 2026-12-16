@@ -10,7 +10,7 @@ Eine Web-App für die tägliche Planung: **maximal 3 Aufgaben pro Tag** plus fre
 
 ### 1.1 Konto
 - Jeder kann sich registrieren und hat ein eigenes Konto. Am Anfang gibt es nur einen Nutzer.
-- Login per **E-Mail-Link** (Magic Link), ohne Passwort.
+- Login mit **E-Mail und selbst gewähltem Passwort** (keine Mails nötig). Passwort lässt sich in der App ändern.
 - Jeder Nutzer sieht ausschließlich seine eigenen Daten (Row Level Security).
 
 ### 1.2 Tagesansicht („Heute“)
@@ -109,7 +109,7 @@ change_log    id, user_id, actor (user|ai), entity, entity_id, before, after, cr
 
 ## 4. Phasen
 
-1. **Grundgerüst:** Next.js, Supabase Auth (E-Mail-Link), Schema + RLS, Dexie mit Sync (online), Tagesansicht mit 3 Aufgaben, Notizen mit Thema, Bilder per Cmd+V, Backlog.
+1. **Grundgerüst:** Next.js, Supabase Auth (E-Mail + Passwort), Schema + RLS, Dexie mit Sync (online), Tagesansicht mit 3 Aufgaben, Notizen mit Thema, Bilder per Cmd+V, Backlog.
 2. **Offline + PWA:** Service Worker, Outbox, Konfliktregeln, installierbar.
 3. **Ansichten:** Wochenansicht (KW), Notizen-Reiter nach Themen, Suche, Wochenenden markieren.
 4. **KI über MCP:** Connector für claude.ai, Tools, Änderungsprotokoll + Undo, Größenschätzung.

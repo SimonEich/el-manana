@@ -2,7 +2,7 @@
 
 Drei Aufgaben pro Tag, Notizen dazu – auf allen Geräten, auch offline. Details: [SPEC.md](SPEC.md).
 
-**Stand: Phase 1–3** – Login per E-Mail-Link, Tagesansicht (3 Aufgaben, Notizen mit Thema, Bilder per Cmd+V), Backlog,
+**Stand: Phase 1–3** – Login mit E-Mail + Passwort, Tagesansicht (3 Aufgaben, Notizen mit Thema, Bilder per Cmd+V), Backlog,
 Wochenansicht (KW) mit offenen Aufgaben der Vorwoche, Notizen nach Themen mit Suche,
 lokale Datenbank mit Sync zu Supabase, installierbar als App (PWA) und startet auch offline.
 KI (Phase 4–5) folgt.
@@ -25,7 +25,8 @@ Einmal mit Internet öffnen und anmelden – danach startet die App auch offline
 3. **Authentication → URL Configuration**
    - Site URL: `http://localhost:3000` (später die Vercel-URL)
    - Redirect URLs: `http://localhost:3000/auth/callback` (später zusätzlich `https://<deine-app>.vercel.app/auth/callback`)
-4. Login läuft nur per **E-Mail-Link** (Magic Link) – der ist in Supabase standardmäßig aktiv.
+4. Login läuft per **E-Mail + Passwort**. Damit beim Registrieren keine Bestätigungsmail nötig ist:
+   **Authentication → Sign In / Providers → Email** → „Confirm email“ ausschalten.
 
 ### 2. Lokale Umgebung
 ```bash

@@ -10,6 +10,7 @@ import { today } from "@/lib/dates";
 import BacklogView from "./BacklogView";
 import DayView from "./DayView";
 import NotesView from "./NotesView";
+import PasswordDialog from "./PasswordDialog";
 import WeekView from "./WeekView";
 
 type Tab = "day" | "week" | "notes" | "backlog";
@@ -20,6 +21,7 @@ export default function App() {
   const [userId, setUserId] = useState<string | null | undefined>(undefined);
   const [tab, setTab] = useState<Tab>("day");
   const [day, setDay] = useState(today);
+  const [passwordOpen, setPasswordOpen] = useState(false);
 
   // Anmeldestatus (funktioniert auch offline: die Session liegt lokal).
   useEffect(() => {
@@ -93,6 +95,13 @@ export default function App() {
           <SyncBadge />
           <button
             type="button"
+            onClick={() => setPasswordOpen(true)}
+            className="text-sm text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
+          >
+            Passwort
+          </button>
+          <button
+            type="button"
             onClick={signOut}
             className="text-sm text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
           >
@@ -120,6 +129,7 @@ export default function App() {
       {tab === "week" && <WeekView day={day} onDayChange={setDay} onOpenDay={openDay} />}
       {tab === "notes" && <NotesView onOpenDay={openDay} />}
       {tab === "backlog" && <BacklogView />}
+      {passwordOpen && <PasswordDialog onClose={() => setPasswordOpen(false)} />}
     </div>
   );
 }
