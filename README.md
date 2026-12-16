@@ -2,8 +2,9 @@
 
 Drei Aufgaben pro Tag, Notizen dazu – auf allen Geräten, auch offline. Details: [SPEC.md](SPEC.md).
 
-**Stand: Phase 1** – Login, Tagesansicht (3 Aufgaben, Notizen mit Thema, Bilder per Cmd+V), Backlog,
-lokale Datenbank mit Sync zu Supabase. PWA/Offline-Start, Wochen- und Notizenansicht und KI folgen.
+**Stand: Phase 1 + 3** – Login per E-Mail-Link, Tagesansicht (3 Aufgaben, Notizen mit Thema, Bilder per Cmd+V), Backlog,
+Wochenansicht (KW) mit offenen Aufgaben der Vorwoche, Notizen nach Themen mit Suche,
+lokale Datenbank mit Sync zu Supabase. PWA/Offline-Start (Phase 2) und KI (Phase 4–5) folgen.
 
 ## Einrichtung
 

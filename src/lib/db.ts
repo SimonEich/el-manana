@@ -1,0 +1,93 @@
+import Dexie, { type EntityTable } from "dexie";
+
+/**
+ * Lokale Datenbank (IndexedDB). Die UI liest und schreibt nur hier;
+ * src/lib/sync.ts gleicht im Hintergrund mit Supabase ab.
+ *
+ * Jede synchronisierte Zeile hat:
+ *   updated_at  Änderungszeit auf dem Gerät (Last-Write-Wins)
+ *   deleted_at  Soft Delete
+ *   dirty       1 = lokal geändert, noch nicht hochgeladen
+ */
+
+export type TaskStatus = "open" | "done";
+export type TaskSize = "S" | "M" | "L";
+
+interface SyncFields {
+  id: string;
+  user_id: string;
+  updated_at: string;
+  deleted_at: string | null;
+  dirty: 0 | 1;
+}
+
+export interface Topic extends SyncFields {
+  name: string;
+  color: string | null;
+}
+
+export interface Task extends SyncFields {
+  title: string;
+  status: TaskStatus;
+  size: TaskSize | null;
+  size_source: "user" | "ai" | null;
+  /** YYYY-MM-DD, null = Backlog */
+  day: string | null;
+  /** 1–3, null = Backlog */
+  slot: number | null;
+  origin_day: string | null;
+  position: number;
+}
+
+export interface Note extends SyncFields {
+  day: string;
+  topic_id: string | null;
+  content: string;
+  position: number;
+}
+
+export interface NoteImage extends SyncFields {
+  note_id: string;
+  storage_path: string;
+}
+
+/** Bilddaten lokal, damit Bilder offline angezeigt und später hochgeladen werden können. */
+export interface ImageBlob {
+  id: string;
+  blob: Blob;
+  uploaded: 0 | 1;
+}
+
+export interface Meta {
+  key: string;
+  value: string;
+}
+
+export const SYNC_TABLES = ["topics", "tasks", "notes", "note_images"] as const;
+export type SyncTable = (typeof SYNC_TABLES)[number];
+
+export const db = new Dexie("el-manana") as Dexie & {
+  topics: EntityTable<Topic, "id">;
+  tasks: EntityTable<Task, "id">;
+  notes: EntityTable<Note, "id">;
+  note_images: EntityTable<NoteImage, "id">;
+  image_blobs: EntityTable<ImageBlob, "id">;
+  meta: EntityTable<Meta, "key">;
+};
+
+db.version(1).stores({
+  topics: "id, user_id, dirty",
+  tasks: "id, user_id, day, [user_id+day], dirty",
+  notes: "id, user_id, day, topic_id, [user_id+day], dirty",
+  note_images: "id, note_id, dirty",
+  image_blobs: "id, uploaded",
+  meta: "key",
+});
+
+export function nowIso(): string {
+  return new Date().toISOString();
+}
+
+export function newId(): string {
+  return crypto.randomUUID();
+}

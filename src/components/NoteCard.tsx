@@ -1,0 +1,157 @@
+"use client";
+
+import { useLiveQuery } from "dexie-react-hooks";
+import { useEffect, useRef, useState } from "react";
+import { db, type Note, type NoteImage } from "@/lib/db";
+import { addImage, allTopics, deleteImage, deleteNote, ensureTopic, updateNote } from "@/lib/repo";
+import { loadImageBlob } from "@/lib/sync";
+
+const SAVE_DELAY_MS = 500;
+
+export default function NoteCard({ note }: { note: Note }) {
+  const topics = useLiveQuery(() => allTopics(), []);
+  const images = useLiveQuery(
+    async () => (await db.note_images.where("note_id").equals(note.id).toArray()).filter((i) => !i.deleted_at),
+    [note.id],
+  );
+
+  const topicName = topics?.find((t) => t.id === note.topic_id)?.name ?? "";
+  const [topic, setTopic] = useState(topicName);
+  const [prevTopicName, setPrevTopicName] = useState(topicName);
+  const [content, setContent] = useState(note.content);
+  const [prevContent, setPrevContent] = useState(note.content);
+  const [editing, setEditing] = useState(false);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  // Änderungen von anderen Geräten übernehmen – aber nicht, während hier getippt wird.
+  if (topicName !== prevTopicName) {
+    setPrevTopicName(topicName);
+    setTopic(topicName);
+  }
+  if (note.content !== prevContent) {
+    setPrevContent(note.content);
+    if (!editing) setContent(note.content);
+  }
+
+  // Ausstehende Änderung beim Verlassen speichern.
+  useEffect(() => () => clearTimeout(saveTimer.current), []);
+
+  function changeContent(value: string) {
+    setContent(value);
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => void updateNote(note.id, { content: value }), SAVE_DELAY_MS);
+  }
+
+  function flushContent() {
+    setEditing(false);
+    clearTimeout(saveTimer.current);
+    if (content !== note.content) void updateNote(note.id, { content });
+  }
+
+  async function saveTopic() {
+    const id = await ensureTopic(topic);
+    if (id !== note.topic_id) await updateNote(note.id, { topic_id: id });
+  }
+
+  function onPaste(e: React.ClipboardEvent) {
+    const files = Array.from(e.clipboardData.items)
+      .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+      .map((item) => item.getAsFile())
+      .filter((f): f is File => f !== null);
+    if (files.length === 0) return;
+    e.preventDefault();
+    files.forEach((f) => void addImage(note.id, f));
+  }
+
+  const listId = `topics-${note.id}`;
+
+  return (
+    <article className="rounded-xl border border-black/10 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-neutral-900">
+      <div className="mb-2 flex items-center gap-2">
+        <input
+          value={topic}
+          onChange={(e) => setTopic(e.target.value)}
+          onBlur={() => void saveTopic()}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+          list={listId}
+          placeholder="Thema"
+          aria-label="Thema"
+          className="min-w-0 flex-1 rounded-md bg-neutral-100 px-2 py-1 text-xs font-medium text-neutral-700 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-500/40 dark:bg-neutral-800 dark:text-neutral-200"
+        />
+        <datalist id={listId}>
+          {topics?.map((t) => (
+            <option key={t.id} value={t.name} />
+          ))}
+        </datalist>
+        <button
+          type="button"
+          onClick={() => {
+            if (content.trim() === "" || confirm("Notiz löschen?")) void deleteNote(note.id);
+          }}
+          aria-label="Notiz löschen"
+          className="rounded-md px-2 py-1 text-xs text-neutral-400 hover:bg-neutral-100 hover:text-red-600 dark:hover:bg-neutral-800"
+        >
+          Löschen
+        </button>
+      </div>
+
+      <textarea
+        value={content}
+        onChange={(e) => changeContent(e.target.value)}
+        onFocus={() => setEditing(true)}
+        onBlur={flushContent}
+        onPaste={onPaste}
+        placeholder="Notiz … (Bilder mit Cmd+V einfügen)"
+        rows={3}
+        className="block min-h-20 w-full resize-none bg-transparent leading-relaxed [field-sizing:content] placeholder:text-neutral-400 focus:outline-none"
+      />
+
+      {images && images.length > 0 && (
+        <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {images.map((img) => (
+            <ImageThumb key={img.id} image={img} />
+          ))}
+        </div>
+      )}
+    </article>
+  );
+}
+
+export function ImageThumb({ image }: { image: NoteImage }) {
+  const [url, setUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let objectUrl: string | null = null;
+    let cancelled = false;
+    loadImageBlob(image.id, image.storage_path).then((blob) => {
+      if (cancelled || !blob) return;
+      objectUrl = URL.createObjectURL(blob);
+      setUrl(objectUrl);
+    });
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [image.id, image.storage_path]);
+
+  return (
+    <div className="group relative aspect-video overflow-hidden rounded-lg bg-neutral-100 dark:bg-neutral-800">
+      {url ? (
+        <a href={url} target="_blank" rel="noreferrer">
+          {/* eslint-disable-next-line @next/next/no-img-element -- lokales Blob-Bild, next/image passt hier nicht */}
+          <img src={url} alt="Eingefügtes Bild" className="h-full w-full object-cover" />
+        </a>
+      ) : (
+        <div className="flex h-full items-center justify-center text-xs text-neutral-400">Bild offline nicht verfügbar</div>
+      )}
+      <button
+        type="button"
+        onClick={() => void deleteImage(image.id)}
+        aria-label="Bild entfernen"
+        className="absolute right-1 top-1 hidden h-6 w-6 items-center justify-center rounded-full bg-black/60 text-xs text-white group-hover:flex"
+      >
+        ✕
+      </button>
+    </div>
+  );
+}

@@ -1,0 +1,254 @@
+import { db, newId, nowIso, type Note, type Task, type TaskSize, type Topic } from "./db";
+import { requestSync } from "./sync";
+
+export const MAX_TASKS_PER_DAY = 3;
+
+let currentUserId: string | null = null;
+
+export function setCurrentUser(userId: string | null) {
+  currentUserId = userId;
+}
+
+function uid(): string {
+  if (!currentUserId) throw new Error("Nicht angemeldet");
+  return currentUserId;
+}
+
+function stamp() {
+  return { updated_at: nowIso(), dirty: 1 as const };
+}
+
+// ---------------------------------------------------------------------------
+// Aufgaben
+// ---------------------------------------------------------------------------
+
+/** Aktive Aufgaben eines Tages, sortiert nach Slot. */
+export async function tasksForDay(day: string): Promise<Task[]> {
+  const rows = await db.tasks.where({ user_id: uid(), day }).toArray();
+  return rows.filter((t) => !t.deleted_at).sort((a, b) => (a.slot ?? 0) - (b.slot ?? 0));
+}
+
+async function freeSlot(day: string): Promise<number | null> {
+  const used = new Set((await tasksForDay(day)).map((t) => t.slot));
+  for (let s = 1; s <= MAX_TASKS_PER_DAY; s++) if (!used.has(s)) return s;
+  return null;
+}
+
+/**
+ * Legt eine Aufgabe an. Ist der Tag voll (3 Aufgaben), landet sie im Backlog.
+ * Rückgabe: wo die Aufgabe gelandet ist.
+ */
+export async function addTask(title: string, day: string | null): Promise<"day" | "backlog"> {
+  const clean = title.trim();
+  if (!clean) return "backlog";
+  return db.transaction("rw", db.tasks, async () => {
+    const slot = day ? await freeSlot(day) : null;
+    const onDay = day !== null && slot !== null;
+    await db.tasks.add({
+      id: newId(),
+      user_id: uid(),
+      title: clean,
+      status: "open",
+      size: null,
+      size_source: null,
+      day: onDay ? day : null,
+      slot: onDay ? slot : null,
+      origin_day: onDay ? day : null,
+      position: Date.now(),
+      deleted_at: null,
+      ...stamp(),
+    });
+    requestSync();
+    return onDay ? "day" : "backlog";
+  });
+}
+
+export async function updateTask(
+  id: string,
+  changes: Partial<Pick<Task, "title" | "status" | "size">>,
+) {
+  const extra: Partial<Task> = {};
+  if ("size" in changes) extra.size_source = changes.size ? "user" : null;
+  await db.tasks.update(id, { ...changes, ...extra, ...stamp() });
+  requestSync();
+}
+
+export async function toggleTask(task: Task) {
+  await updateTask(task.id, { status: task.status === "done" ? "open" : "done" });
+}
+
+export async function deleteTask(id: string) {
+  await db.tasks.update(id, { deleted_at: nowIso(), ...stamp() });
+  requestSync();
+}
+
+/**
+ * Verschiebt eine Aufgabe auf einen Tag (erster freier Slot) oder ins Backlog (day = null).
+ * Gibt false zurück, wenn der Zieltag schon 3 Aufgaben hat.
+ */
+export async function moveTask(id: string, day: string | null): Promise<boolean> {
+  return db.transaction("rw", db.tasks, async () => {
+    const task = await db.tasks.get(id);
+    if (!task) return false;
+    if (day === null) {
+      await db.tasks.update(id, { day: null, slot: null, position: Date.now(), ...stamp() });
+    } else {
+      if (task.day === day) return true;
+      const slot = await freeSlot(day);
+      if (slot === null) return false;
+      await db.tasks.update(id, {
+        day,
+        slot,
+        origin_day: task.origin_day ?? day,
+        ...stamp(),
+      });
+    }
+    requestSync();
+    return true;
+  });
+}
+
+export async function backlogTasks(): Promise<Task[]> {
+  const rows = await db.tasks.where("user_id").equals(uid()).toArray();
+  return rows
+    .filter((t) => !t.deleted_at && t.day === null && t.status === "open")
+    .sort((a, b) => a.position - b.position);
+}
+
+export function setTaskSize(id: string, size: TaskSize | null) {
+  return updateTask(id, { size });
+}
+
+// ---------------------------------------------------------------------------
+// Themen
+// ---------------------------------------------------------------------------
+
+export async function allTopics(): Promise<Topic[]> {
+  const rows = await db.topics.where("user_id").equals(uid()).toArray();
+  return rows.filter((t) => !t.deleted_at).sort((a, b) => a.name.localeCompare(b.name, "de"));
+}
+
+/** Gibt ein vorhandenes Thema mit gleichem Namen zurück oder legt ein neues an. */
+export async function ensureTopic(name: string): Promise<string | null> {
+  const clean = name.trim();
+  if (!clean) return null;
+  const existing = (await allTopics()).find((t) => t.name.toLowerCase() === clean.toLowerCase());
+  if (existing) return existing.id;
+  const id = newId();
+  await db.topics.add({ id, user_id: uid(), name: clean, color: null, deleted_at: null, ...stamp() });
+  requestSync();
+  return id;
+}
+
+// ---------------------------------------------------------------------------
+// Notizen
+// ---------------------------------------------------------------------------
+
+export async function notesForDay(day: string): Promise<Note[]> {
+  const rows = await db.notes.where({ user_id: uid(), day }).toArray();
+  return rows.filter((n) => !n.deleted_at).sort((a, b) => a.position - b.position);
+}
+
+export async function addNote(day: string, topicId: string | null = null): Promise<string> {
+  const id = newId();
+  await db.notes.add({
+    id,
+    user_id: uid(),
+    day,
+    topic_id: topicId,
+    content: "",
+    position: Date.now(),
+    deleted_at: null,
+    ...stamp(),
+  });
+  requestSync();
+  return id;
+}
+
+export async function updateNote(id: string, changes: Partial<Pick<Note, "content" | "topic_id">>) {
+  await db.notes.update(id, { ...changes, ...stamp() });
+  requestSync();
+}
+
+export async function deleteNote(id: string) {
+  const ts = nowIso();
+  await db.transaction("rw", db.notes, db.note_images, async () => {
+    await db.notes.update(id, { deleted_at: ts, ...stamp() });
+    await db.note_images
+      .where("note_id")
+      .equals(id)
+      .modify({ deleted_at: ts, updated_at: ts, dirty: 1 });
+  });
+  requestSync();
+}
+
+// ---------------------------------------------------------------------------
+// Bilder
+// ---------------------------------------------------------------------------
+
+function extensionFor(type: string): string {
+  const ext = type.split("/")[1]?.replace("jpeg", "jpg");
+  return ext && /^[a-z0-9]+$/.test(ext) ? ext : "png";
+}
+
+/** Speichert ein eingefügtes Bild lokal; hochgeladen wird es beim nächsten Sync. */
+export async function addImage(noteId: string, file: Blob) {
+  const id = newId();
+  const userId = uid();
+  await db.transaction("rw", db.note_images, db.image_blobs, async () => {
+    await db.image_blobs.add({ id, blob: file, uploaded: 0 });
+    await db.note_images.add({
+      id,
+      user_id: userId,
+      note_id: noteId,
+      storage_path: `${userId}/${id}.${extensionFor(file.type)}`,
+      deleted_at: null,
+      ...stamp(),
+    });
+  });
+  requestSync();
+}
+
+export async function deleteImage(id: string) {
+  await db.note_images.update(id, { deleted_at: nowIso(), ...stamp() });
+  requestSync();
+}
+
+// ---------------------------------------------------------------------------
+// Woche und Notizen-Übersicht
+// ---------------------------------------------------------------------------
+
+/** Aktive Aufgaben mit Tag im Bereich [from, to] (inklusive). */
+export async function tasksInRange(from: string, to: string): Promise<Task[]> {
+  const rows = await db.tasks.where("day").between(from, to, true, true).toArray();
+  return rows.filter((t) => t.user_id === uid() && !t.deleted_at);
+}
+
+/** Aktive Notizen im Bereich [from, to] (inklusive). */
+export async function notesInRange(from: string, to: string): Promise<Note[]> {
+  const rows = await db.notes.where("day").between(from, to, true, true).toArray();
+  return rows.filter((n) => n.user_id === uid() && !n.deleted_at);
+}
+
+export async function allNotes(): Promise<Note[]> {
+  const rows = await db.notes.where("user_id").equals(uid()).toArray();
+  return rows.filter((n) => !n.deleted_at);
+}
+
+/**
+ * Legt eine Aufgabe auf den ersten Tag ab `fromDay` (bis `toDay`) mit freiem Slot.
+ * Wochenenden werden übersprungen. Rückgabe: der Tag oder null, wenn alles voll ist.
+ */
+export async function scheduleOnFirstFreeDay(
+  id: string,
+  fromDay: string,
+  toDay: string,
+  isWeekend: (day: string) => boolean,
+  nextDay: (day: string) => string,
+): Promise<string | null> {
+  for (let d = fromDay; d <= toDay; d = nextDay(d)) {
+    if (isWeekend(d)) continue;
+    if (await moveTask(id, d)) return d;
+  }
+  return null;
+}
