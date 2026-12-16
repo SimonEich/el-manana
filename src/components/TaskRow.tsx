@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { Task, TaskSize } from "@/lib/db";
 import { addDays, formatDayShort, today } from "@/lib/dates";
 import { deleteTask, moveTask, setTaskSize, toggleTask, updateTask } from "@/lib/repo";
@@ -22,6 +22,21 @@ export default function TaskRow({
   const [prevTitle, setPrevTitle] = useState(task.title);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+
+  // Titelfeld wächst mit, damit lange Titel ganz sichtbar sind (mehrzeilig).
+  useLayoutEffect(() => {
+    const el = titleRef.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [title]);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
   useDismiss(menuRef, menuOpen, closeMenu);
   const done = task.status === "done";
@@ -53,13 +68,20 @@ export default function TaskRow({
         aria-label={done ? "Als offen markieren" : "Als erledigt markieren"}
         className="h-5 w-5 shrink-0 accent-orange-600"
       />
-      <input
+      <textarea
+        ref={titleRef}
+        rows={1}
         value={title}
-        onChange={(e) => setTitle(e.target.value)}
+        onChange={(e) => setTitle(e.target.value.replace(/\s*\n\s*/g, " "))}
         onBlur={saveTitle}
-        onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
         aria-label="Titel"
-        className={`min-w-0 flex-1 bg-transparent focus:outline-none ${done ? "text-neutral-400 line-through" : ""}`}
+        className={`min-w-0 flex-1 resize-none overflow-hidden bg-transparent leading-snug focus:outline-none ${done ? "text-neutral-400 line-through" : ""}`}
       />
 
       <div className="flex shrink-0 gap-0.5" role="group" aria-label="Größe">
