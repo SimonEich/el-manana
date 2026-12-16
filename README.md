@@ -4,8 +4,8 @@ Drei Aufgaben pro Tag, Notizen dazu – auf allen Geräten, auch offline. Detail
 
 **Stand: Phase 1–3** – Login mit E-Mail + Passwort, Tagesansicht (3 Aufgaben, Notizen mit Thema, Bilder per Cmd+V), Backlog,
 Wochenansicht (KW) mit offenen Aufgaben der Vorwoche, Notizen nach Themen mit Suche,
-lokale Datenbank mit Sync zu Supabase, installierbar als App (PWA) und startet auch offline.
-KI (Phase 4–5) folgt.
+lokale Datenbank mit Sync zu Supabase, installierbar als App (PWA) und startet auch offline,
+KI-Steuerung über einen Claude-Connector (MCP). KI-Chat in der App (Phase 5) folgt.
 
 Live: https://el-manana.vercel.app
 
@@ -36,6 +36,17 @@ npm run dev
 ```
 Dann http://localhost:3000 öffnen.
 
+## Claude verbinden (KI)
+1. In Supabase `supabase/migrations/0002_ai.sql` im SQL Editor ausführen.
+2. Secret Key aus Supabase (**Project Settings → API Keys → Secret key**, `sb_secret_…`) als
+   `SUPABASE_SECRET_KEY` in `.env.local` **und** bei Vercel (Production) eintragen. Niemals mit `NEXT_PUBLIC_`!
+3. In der App oben rechts auf **KI** → „Neue Connector-URL erzeugen“ → URL kopieren.
+4. In claude.ai: **Einstellungen → Connectors → Custom Connector hinzufügen**, Name „El Mañana“, URL einfügen.
+5. Im Chat den Connector einschalten und z. B. fragen: „Verteil meine offenen Aufgaben auf die nächsten Tage.“
+
+Werkzeuge: Überblick, Woche, Aufgaben auflisten, freie Plätze, anlegen/ändern/verschieben/löschen,
+Notizen durchsuchen/anlegen, letzte KI-Änderung rückgängig machen (`src/lib/mcp/`).
+
 ## Aufbau
 - `src/lib/db.ts` – lokale Datenbank (IndexedDB über Dexie); die UI liest und schreibt nur hier
 - `src/lib/sync.ts` – Abgleich mit Supabase (Push der geänderten Zeilen, Pull per Zeitstempel, Realtime)
@@ -43,5 +54,7 @@ Dann http://localhost:3000 öffnen.
 - `src/proxy.ts` – Session-Erneuerung und Weiterleitung zu `/login`
 - `public/sw.js` – Service Worker: App-Dateien für den Offline-Start (nur im Production-Build aktiv)
 - `src/app/manifest.ts` – Web-App-Manifest (Name, Icons, Vollbild)
+- `src/app/api/mcp/[token]/route.ts` – MCP-Endpunkt für Claude (Schlüssel in der URL)
+- `src/lib/mcp/` – KI-Werkzeuge und Datenzugriff inkl. Änderungsprotokoll
 - `src/components/` – Oberfläche (Tag, Backlog, Aufgaben, Notizen)
 # El-Ma-ana

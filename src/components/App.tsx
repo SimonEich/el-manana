@@ -9,6 +9,7 @@ import { clearLocalData, onSyncStatus, startSync, type SyncStatus } from "@/lib/
 import { today } from "@/lib/dates";
 import BacklogView from "./BacklogView";
 import DayView from "./DayView";
+import ConnectDialog from "./ConnectDialog";
 import NotesView from "./NotesView";
 import PasswordDialog from "./PasswordDialog";
 import WeekView from "./WeekView";
@@ -22,6 +23,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("day");
   const [day, setDay] = useState(today);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [connectOpen, setConnectOpen] = useState(false);
 
   // Anmeldestatus (funktioniert auch offline: die Session liegt lokal).
   useEffect(() => {
@@ -95,6 +97,13 @@ export default function App() {
           <SyncBadge />
           <button
             type="button"
+            onClick={() => setConnectOpen(true)}
+            className="text-sm font-medium text-orange-700 hover:text-orange-900 dark:text-orange-400 dark:hover:text-orange-300"
+          >
+            KI
+          </button>
+          <button
+            type="button"
             onClick={() => setPasswordOpen(true)}
             className="text-sm text-neutral-500 hover:text-neutral-800 dark:hover:text-neutral-200"
           >
@@ -130,6 +139,7 @@ export default function App() {
       {tab === "notes" && <NotesView onOpenDay={openDay} />}
       {tab === "backlog" && <BacklogView />}
       {passwordOpen && <PasswordDialog onClose={() => setPasswordOpen(false)} />}
+      {connectOpen && <ConnectDialog onClose={() => setConnectOpen(false)} />}
     </div>
   );
 }

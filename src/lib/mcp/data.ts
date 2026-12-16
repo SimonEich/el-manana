@@ -1,0 +1,407 @@
+import "server-only";
+import { addDays, isoWeek, isWeekend, weekDays } from "@/lib/dates";
+import { getAdmin } from "@/lib/server/admin";
+
+/**
+ * Datenzugriff für die KI-Werkzeuge. Jede Funktion arbeitet für genau einen Nutzer
+ * und protokolliert Änderungen im change_log (für "rückgängig").
+ * Zeilen bekommen updated_at = jetzt; synced_at setzt der Datenbank-Trigger,
+ * dadurch holen sich die Geräte die Änderungen beim nächsten Sync bzw. per Realtime.
+ */
+
+export const MAX_PER_DAY = 3;
+const UNIQUE_VIOLATION = "23505";
+
+export type Size = "S" | "M" | "L";
+
+export interface TaskRow {
+  id: string;
+  user_id: string;
+  title: string;
+  status: "open" | "done";
+  size: Size | null;
+  size_source: "user" | "ai" | null;
+  day: string | null;
+  slot: number | null;
+  origin_day: string | null;
+  position: number;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+interface NoteRow {
+  id: string;
+  user_id: string;
+  day: string;
+  topic_id: string | null;
+  content: string;
+  position: number;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+/** "Heute" in der Zeitzone des Nutzers (Server läuft in UTC). */
+export function todayIn(timeZone = process.env.APP_TIMEZONE || "Europe/Zurich"): string {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+}
+
+const now = () => new Date().toISOString();
+
+export class Ctx {
+  readonly batchId = crypto.randomUUID();
+  private changes = 0;
+  constructor(readonly userId: string) {}
+
+  get db() {
+    return getAdmin();
+  }
+
+  async log(entity: "tasks" | "notes" | "topics", entityId: string, before: unknown, after: unknown, summary: string) {
+    this.changes++;
+    const { error } = await this.db.from("change_log").insert({
+      user_id: this.userId,
+      batch_id: this.batchId,
+      actor: "ai",
+      entity,
+      entity_id: entityId,
+      before,
+      after,
+      summary,
+    });
+    if (error) throw error;
+  }
+
+  get changed() {
+    return this.changes;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Lesen
+// ---------------------------------------------------------------------------
+
+export async function tasksBetween(ctx: Ctx, from: string, to: string): Promise<TaskRow[]> {
+  const { data, error } = await ctx.db
+    .from("tasks")
+    .select("*")
+    .eq("user_id", ctx.userId)
+    .is("deleted_at", null)
+    .gte("day", from)
+    .lte("day", to)
+    .order("day")
+    .order("slot");
+  if (error) throw error;
+  return data as TaskRow[];
+}
+
+export async function backlog(ctx: Ctx): Promise<TaskRow[]> {
+  const { data, error } = await ctx.db
+    .from("tasks")
+    .select("*")
+    .eq("user_id", ctx.userId)
+    .is("deleted_at", null)
+    .is("day", null)
+    .eq("status", "open")
+    .order("position");
+  if (error) throw error;
+  return data as TaskRow[];
+}
+
+export async function getTask(ctx: Ctx, id: string): Promise<TaskRow> {
+  const { data, error } = await ctx.db
+    .from("tasks")
+    .select("*")
+    .eq("user_id", ctx.userId)
+    .eq("id", id)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error(`Aufgabe ${id} nicht gefunden`);
+  return data as TaskRow;
+}
+
+async function topicNames(ctx: Ctx): Promise<Map<string, string>> {
+  const { data, error } = await ctx.db.from("topics").select("id, name").eq("user_id", ctx.userId).is("deleted_at", null);
+  if (error) throw error;
+  return new Map((data ?? []).map((t) => [t.id as string, t.name as string]));
+}
+
+/** Kompakte Darstellung einer Aufgabe für die KI. */
+export function view(t: TaskRow) {
+  return {
+    id: t.id,
+    titel: t.title,
+    status: t.status === "done" ? "erledigt" : "offen",
+    groesse: t.size,
+    groesse_von: t.size_source === "ai" ? "ki" : t.size_source === "user" ? "nutzer" : null,
+    tag: t.day,
+    platz: t.slot,
+    urspruenglich_geplant: t.origin_day && t.origin_day !== t.day ? t.origin_day : undefined,
+  };
+}
+
+export async function week(ctx: Ctx, day: string) {
+  const days = weekDays(day);
+  const tasks = await tasksBetween(ctx, days[0], days[6]);
+  return {
+    kw: isoWeek(day),
+    von: days[0],
+    bis: days[6],
+    tage: days.map((d) => {
+      const list = tasks.filter((t) => t.day === d);
+      return {
+        datum: d,
+        wochenende: isWeekend(d),
+        freie_plaetze: MAX_PER_DAY - list.length,
+        aufgaben: list.map(view),
+      };
+    }),
+  };
+}
+
+export async function overview(ctx: Ctx, day: string) {
+  const w = await week(ctx, day);
+  const prevFrom = addDays(w.von, -7);
+  const prevTo = addDays(w.von, -1);
+  const previous = (await tasksBetween(ctx, prevFrom, prevTo)).filter((t) => t.status === "open");
+  const bl = await backlog(ctx);
+  return {
+    heute: day,
+    woche: w,
+    offen_aus_vorwoche: previous.map(view),
+    backlog: bl.map(view),
+    regeln:
+      "Max. 3 Aufgaben pro Tag. Größen: S = unter 1 Std., M = halber Tag, L = fast ganzer Tag. " +
+      "Wochenenden nur auf ausdrücklichen Wunsch verplanen.",
+  };
+}
+
+export async function freeSlots(ctx: Ctx, from: string, to: string, includeWeekends: boolean) {
+  const tasks = await tasksBetween(ctx, from, to);
+  const out: { datum: string; frei: number; wochenende: boolean; vorhandene_groessen: (Size | null)[] }[] = [];
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    const weekend = isWeekend(d);
+    if (weekend && !includeWeekends) continue;
+    const list = tasks.filter((t) => t.day === d);
+    out.push({ datum: d, frei: MAX_PER_DAY - list.length, wochenende: weekend, vorhandene_groessen: list.map((t) => t.size) });
+    if (out.length > 62) break;
+  }
+  return out;
+}
+
+export async function searchNotes(
+  ctx: Ctx,
+  opts: { query?: string; topic?: string; from?: string; to?: string; limit: number },
+) {
+  const names = await topicNames(ctx);
+  let q = ctx.db
+    .from("notes")
+    .select("id, day, topic_id, content")
+    .eq("user_id", ctx.userId)
+    .is("deleted_at", null)
+    .order("day", { ascending: false })
+    .limit(500);
+  if (opts.from) q = q.gte("day", opts.from);
+  if (opts.to) q = q.lte("day", opts.to);
+  const { data, error } = await q;
+  if (error) throw error;
+
+  const needle = opts.query?.trim().toLowerCase();
+  const topic = opts.topic?.trim().toLowerCase();
+  return (data ?? [])
+    .map((n) => ({ id: n.id as string, tag: n.day as string, thema: names.get(n.topic_id as string) ?? null, text: n.content as string }))
+    .filter((n) => n.text.trim() !== "")
+    .filter((n) => !topic || (n.thema ?? "").toLowerCase() === topic)
+    .filter((n) => !needle || n.text.toLowerCase().includes(needle) || (n.thema ?? "").toLowerCase().includes(needle))
+    .slice(0, opts.limit);
+}
+
+// ---------------------------------------------------------------------------
+// Schreiben
+// ---------------------------------------------------------------------------
+
+async function freeSlotOn(ctx: Ctx, day: string, exceptId?: string): Promise<number | null> {
+  const used = new Set((await tasksBetween(ctx, day, day)).filter((t) => t.id !== exceptId).map((t) => t.slot));
+  for (let s = 1; s <= MAX_PER_DAY; s++) if (!used.has(s)) return s;
+  return null;
+}
+
+/** Aufgabe auf einen Tag (erster freier Platz) oder ins Backlog legen. Wirft, wenn der Tag voll ist. */
+async function placeTask(ctx: Ctx, task: TaskRow, day: string | null): Promise<TaskRow> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let patch: Partial<TaskRow>;
+    if (day === null) {
+      patch = { day: null, slot: null, position: Date.now() };
+    } else {
+      const slot = await freeSlotOn(ctx, day, task.id);
+      if (slot === null) throw new Error(`Der ${day} hat schon ${MAX_PER_DAY} Aufgaben.`);
+      patch = { day, slot, origin_day: task.origin_day ?? day };
+    }
+    const { data, error } = await ctx.db
+      .from("tasks")
+      .update({ ...patch, updated_at: now() })
+      .eq("user_id", ctx.userId)
+      .eq("id", task.id)
+      .select("*")
+      .single();
+    if (!error) return data as TaskRow;
+    if (error.code !== UNIQUE_VIOLATION) throw error; // Platz gerade belegt worden: neu versuchen
+  }
+  throw new Error(`Der ${day} hat schon ${MAX_PER_DAY} Aufgaben.`);
+}
+
+export async function createTask(ctx: Ctx, title: string, day: string | null, size: Size | null) {
+  const id = crypto.randomUUID();
+  const base = {
+    id,
+    user_id: ctx.userId,
+    title: title.trim(),
+    status: "open",
+    size,
+    size_source: size ? "ai" : null,
+    day: null,
+    slot: null,
+    origin_day: null,
+    position: Date.now(),
+    updated_at: now(),
+    deleted_at: null,
+  };
+  const { data, error } = await ctx.db.from("tasks").insert(base).select("*").single();
+  if (error) throw error;
+  let task = data as TaskRow;
+  let note: string | undefined;
+  if (day) {
+    try {
+      task = await placeTask(ctx, task, day);
+    } catch (e) {
+      note = `${(e as Error).message} Die Aufgabe liegt im Backlog.`;
+    }
+  }
+  await ctx.log("tasks", id, null, task, `Aufgabe angelegt: ${task.title}`);
+  return { aufgabe: view(task), hinweis: note };
+}
+
+export async function updateTask(
+  ctx: Ctx,
+  id: string,
+  changes: { title?: string; size?: Size | null; status?: "open" | "done" },
+) {
+  const before = await getTask(ctx, id);
+  const patch: Partial<TaskRow> = { updated_at: now() };
+  if (changes.title !== undefined) patch.title = changes.title.trim();
+  if (changes.status !== undefined) patch.status = changes.status;
+  if (changes.size !== undefined) {
+    patch.size = changes.size;
+    patch.size_source = changes.size ? "ai" : null;
+  }
+  const { data, error } = await ctx.db.from("tasks").update(patch).eq("user_id", ctx.userId).eq("id", id).select("*").single();
+  if (error) throw error;
+  await ctx.log("tasks", id, before, data, `Aufgabe geändert: ${before.title}`);
+  return view(data as TaskRow);
+}
+
+export async function moveTask(ctx: Ctx, id: string, day: string | null) {
+  const before = await getTask(ctx, id);
+  if (before.day === day) return view(before);
+  const after = await placeTask(ctx, before, day);
+  await ctx.log("tasks", id, before, after, `Aufgabe verschoben: ${before.title} → ${day ?? "Backlog"}`);
+  return view(after);
+}
+
+export async function deleteTask(ctx: Ctx, id: string) {
+  const before = await getTask(ctx, id);
+  const { data, error } = await ctx.db
+    .from("tasks")
+    .update({ deleted_at: now(), updated_at: now() })
+    .eq("user_id", ctx.userId)
+    .eq("id", id)
+    .select("*")
+    .single();
+  if (error) throw error;
+  await ctx.log("tasks", id, before, data, `Aufgabe gelöscht: ${before.title}`);
+  return { geloescht: before.title };
+}
+
+async function ensureTopic(ctx: Ctx, name: string): Promise<string> {
+  const clean = name.trim();
+  const existing = [...(await topicNames(ctx)).entries()].find(([, n]) => n.toLowerCase() === clean.toLowerCase());
+  if (existing) return existing[0];
+  const row = { id: crypto.randomUUID(), user_id: ctx.userId, name: clean, color: null, updated_at: now(), deleted_at: null };
+  const { error } = await ctx.db.from("topics").insert(row);
+  if (error) throw error;
+  await ctx.log("topics", row.id, null, row, `Thema angelegt: ${clean}`);
+  return row.id;
+}
+
+export async function addNote(ctx: Ctx, day: string, content: string, topic?: string) {
+  const topicId = topic?.trim() ? await ensureTopic(ctx, topic) : null;
+  const row: NoteRow = {
+    id: crypto.randomUUID(),
+    user_id: ctx.userId,
+    day,
+    topic_id: topicId,
+    content,
+    position: Date.now(),
+    updated_at: now(),
+    deleted_at: null,
+  };
+  const { error } = await ctx.db.from("notes").insert(row);
+  if (error) throw error;
+  await ctx.log("notes", row.id, null, row, `Notiz angelegt am ${day}`);
+  return { id: row.id, tag: day, thema: topic?.trim() || null };
+}
+
+// ---------------------------------------------------------------------------
+// Rückgängig
+// ---------------------------------------------------------------------------
+
+/** Macht den letzten KI-Aufruf (alle Änderungen eines Batches) rückgängig. */
+export async function undoLast(userId: string) {
+  const db = getAdmin();
+  const { data: last, error } = await db
+    .from("change_log")
+    .select("batch_id")
+    .eq("user_id", userId)
+    .eq("actor", "ai")
+    .is("undone_at", null)
+    .order("id", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  if (!last) return { rueckgaengig: 0, hinweis: "Es gibt keine KI-Änderung, die rückgängig gemacht werden kann." };
+
+  const { data: entries, error: e2 } = await db
+    .from("change_log")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("batch_id", last.batch_id)
+    .order("id", { ascending: false });
+  if (e2) throw e2;
+
+  const problems: string[] = [];
+  for (const entry of entries ?? []) {
+    const table = entry.entity as string;
+    const stamp = now();
+    if (entry.before === null) {
+      // war neu angelegt -> löschen
+      const { error } = await db.from(table).update({ deleted_at: stamp, updated_at: stamp }).eq("user_id", userId).eq("id", entry.entity_id);
+      if (error) problems.push(`${entry.summary}: ${error.message}`);
+    } else {
+      const restored: Record<string, unknown> = { ...(entry.before as Record<string, unknown>), updated_at: stamp };
+      delete restored.synced_at;
+      let { error } = await db.from(table).upsert(restored);
+      if (error?.code === UNIQUE_VIOLATION && table === "tasks") {
+        // Alter Platz inzwischen belegt -> ins Backlog
+        ({ error } = await db.from(table).upsert({ ...restored, day: null, slot: null }));
+        problems.push(`${entry.summary}: alter Platz belegt, liegt jetzt im Backlog`);
+      }
+      if (error) problems.push(`${entry.summary}: ${error.message}`);
+    }
+  }
+  await db.from("change_log").update({ undone_at: now() }).eq("user_id", userId).eq("batch_id", last.batch_id);
+  return {
+    rueckgaengig: entries?.length ?? 0,
+    aenderungen: (entries ?? []).map((e) => e.summary),
+    probleme: problems.length ? problems : undefined,
+  };
+}

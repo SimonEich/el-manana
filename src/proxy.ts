@@ -44,8 +44,8 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Statische Dateien, Manifest, Service Worker und Icons brauchen keinen Login.
+  // API (eigene Prüfung), statische Dateien, Manifest, Service Worker und Icons brauchen keinen Login.
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|icons/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/((?!api/|_next/static|_next/image|favicon.ico|manifest.webmanifest|sw.js|icons/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
   ],
 };
