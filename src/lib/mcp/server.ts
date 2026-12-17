@@ -1,25 +1,172 @@
 import "server-only";
 import { createMcpHandler } from "mcp-handler";
-import { INSTRUCTIONS, TOOLS } from "./tools";
+import { z } from "zod";
+import * as data from "./data";
 
-/** Erzeugt den MCP-Handler (Claude-Connector) für einen bestimmten Nutzer. */
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum im Format JJJJ-MM-TT");
+const size = z.enum(["S", "M", "L"]);
+const id = z.string().uuid();
+
+const INSTRUCTIONS = `El Mañana ist die Tagesplanung des Nutzers: pro Tag höchstens 3 Hauptaufgaben ("3 Main Tasks"), dazu Notizen mit Themen.
+Regeln:
+- Ein Tag hat max. 3 Aufgaben. Was nicht passt, gehört ins Backlog (day = null).
+- Größen: S = klein (unter 1 Std.), M = mittel (ca. halber Tag), L = groß (fast ganzer Tag). Schätze fehlende Größen selbst und setze sie mit update_task.
+- Beim Verteilen: an einem Tag höchstens eine L-Aufgabe, große Aufgaben eher früh in der Woche, Wochenenden nur auf ausdrücklichen Wunsch.
+- Starte meist mit get_overview. Verwende die IDs aus den Antworten.
+- Fasse am Ende kurz zusammen, was du geändert hast. Mit undo_last_change lässt sich der letzte Aufruf rückgängig machen.`;
+
+/** Erzeugt den MCP-Handler für einen bestimmten Nutzer. */
 export function mcpHandlerFor(userId: string) {
+  // Jeder Werkzeug-Aufruf bekommt einen eigenen Batch (für "rückgängig").
+  const run = async <T>(fn: (ctx: data.Ctx) => Promise<T>) => {
+    try {
+      const result = await fn(new data.Ctx(userId));
+      return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
+    } catch (e) {
+      return { isError: true, content: [{ type: "text" as const, text: `Fehler: ${(e as Error).message}` }] };
+    }
+  };
+
   return createMcpHandler(
     (server) => {
-      for (const t of TOOLS) {
-        server.registerTool(
-          t.name,
-          { title: t.title, description: t.description, inputSchema: t.inputSchema },
-          async (input: unknown) => {
-            try {
-              const result = await t.run(userId, input as never);
-              return { content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }] };
-            } catch (e) {
-              return { isError: true, content: [{ type: "text" as const, text: `Fehler: ${(e as Error).message}` }] };
-            }
-          },
-        );
-      }
+      server.registerTool(
+        "get_overview",
+        {
+          title: "Überblick",
+          description:
+            "Überblick für einen Tag: die ganze Woche (Mo–So) mit Aufgaben und freien Plätzen, offene Aufgaben aus der Vorwoche und das Backlog. Ohne Datum = heute.",
+          inputSchema: z.object({ date: date.optional().describe("Bezugstag, Standard: heute") }),
+        },
+        ({ date: d }) => run((ctx) => data.overview(ctx, d ?? data.todayIn())),
+      );
+
+      server.registerTool(
+        "get_week",
+        {
+          title: "Woche anzeigen",
+          description: "Alle Tage (Mo–So) der Woche, in der das Datum liegt, mit Aufgaben und freien Plätzen.",
+          inputSchema: z.object({ date }),
+        },
+        ({ date: d }) => run((ctx) => data.week(ctx, d)),
+      );
+
+      server.registerTool(
+        "list_tasks",
+        {
+          title: "Aufgaben auflisten",
+          description: "Aufgaben in einem Zeitraum, optional nur offene/erledigte, optional mit Backlog.",
+          inputSchema: z.object({
+            from: date,
+            to: date,
+            status: z.enum(["open", "done", "all"]).default("all"),
+            include_backlog: z.boolean().default(false),
+          }),
+        },
+        ({ from, to, status, include_backlog }) =>
+          run(async (ctx) => {
+            const tasks = (await data.tasksBetween(ctx, from, to)).filter((t) => status === "all" || t.status === status);
+            return {
+              aufgaben: tasks.map(data.view),
+              backlog: include_backlog ? (await data.backlog(ctx)).map(data.view) : undefined,
+            };
+          }),
+      );
+
+      server.registerTool(
+        "find_free_slots",
+        {
+          title: "Freie Plätze finden",
+          description: "Freie Aufgaben-Plätze pro Tag in einem Zeitraum (max. 3 pro Tag). Wochenenden standardmäßig ausgelassen.",
+          inputSchema: z.object({ from: date, to: date, include_weekends: z.boolean().default(false) }),
+        },
+        ({ from, to, include_weekends }) => run((ctx) => data.freeSlots(ctx, from, to, include_weekends)),
+      );
+
+      server.registerTool(
+        "create_task",
+        {
+          title: "Aufgabe anlegen",
+          description: "Neue Aufgabe. Mit day auf einen Tag (erster freier Platz), ohne day ins Backlog. Ist der Tag voll, landet sie im Backlog.",
+          inputSchema: z.object({
+            title: z.string().min(1).max(300),
+            day: date.nullable().optional(),
+            size: size.optional(),
+          }),
+        },
+        ({ title, day, size: s }) => run((ctx) => data.createTask(ctx, title, day ?? null, s ?? null)),
+      );
+
+      server.registerTool(
+        "update_task",
+        {
+          title: "Aufgabe ändern",
+          description: "Titel umformulieren, Größe (S/M/L) setzen oder Status ändern (open/done).",
+          inputSchema: z.object({
+            id,
+            title: z.string().min(1).max(300).optional(),
+            size: size.nullable().optional(),
+            status: z.enum(["open", "done"]).optional(),
+          }),
+        },
+        ({ id: taskId, title, size: s, status }) => run((ctx) => data.updateTask(ctx, taskId, { title, size: s, status })),
+      );
+
+      server.registerTool(
+        "move_task",
+        {
+          title: "Aufgabe verschieben",
+          description: "Aufgabe auf einen anderen Tag legen (erster freier Platz) oder mit day = null ins Backlog. Fehler, wenn der Tag schon 3 Aufgaben hat.",
+          inputSchema: z.object({ id, day: date.nullable() }),
+        },
+        ({ id: taskId, day }) => run((ctx) => data.moveTask(ctx, taskId, day)),
+      );
+
+      server.registerTool(
+        "delete_task",
+        {
+          title: "Aufgabe löschen",
+          description: "Aufgabe löschen (z. B. nach dem Zusammenfassen mehrerer Aufgaben zu einer).",
+          inputSchema: z.object({ id }),
+        },
+        ({ id: taskId }) => run((ctx) => data.deleteTask(ctx, taskId)),
+      );
+
+      server.registerTool(
+        "search_notes",
+        {
+          title: "Notizen durchsuchen",
+          description:
+            "Notizen nach Text und/oder Thema durchsuchen, optional in einem Zeitraum. Ohne Suchbegriff: neueste Notizen. Nutze das für Fragen wie „was haben wir zu X entschieden?“.",
+          inputSchema: z.object({
+            query: z.string().optional(),
+            topic: z.string().optional(),
+            from: date.optional(),
+            to: date.optional(),
+            limit: z.number().int().min(1).max(200).default(50),
+          }),
+        },
+        (args) => run((ctx) => data.searchNotes(ctx, args)),
+      );
+
+      server.registerTool(
+        "add_note",
+        {
+          title: "Notiz anlegen",
+          description: "Neue Notiz an einem Tag, optional mit Thema (wird angelegt, falls neu). Z. B. für Zusammenfassungen.",
+          inputSchema: z.object({ day: date, content: z.string().min(1).max(20000), topic: z.string().max(100).optional() }),
+        },
+        ({ day, content, topic }) => run((ctx) => data.addNote(ctx, day, content, topic)),
+      );
+
+      server.registerTool(
+        "undo_last_change",
+        {
+          title: "Rückgängig",
+          description: "Macht den letzten Werkzeug-Aufruf der KI rückgängig, der etwas geändert hat. Mehrfach aufrufen geht weiter zurück.",
+          inputSchema: z.object({}),
+        },
+        () => run(() => data.undoLast(userId)),
+      );
     },
     {
       serverInfo: { name: "El Mañana", version: "1.0.0" },
