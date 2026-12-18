@@ -61,7 +61,7 @@ Abhaken geht nur bis heute; für kommende Tage lässt sich ein Training nur plan
    Mit einer anderen App meditiert? Einfach den Haken setzen.
 
 Die Wochenansicht zeigt pro Tag Training (geplant / trainiert / ausgelassen) und Meditation.
-Im Reiter **Woche** schaltest du oben zwischen **Woche / Monat / Jahr** um (Monatskalender, Jahresübersicht).
+Im Reiter **Kalender** schaltest du oben zwischen **Woche / Monat / Jahr** um (Monatskalender, Jahresübersicht).
 Übungen lassen sich am Griff ⋮⋮ per Drag & Drop umsortieren.
 
 Über den Connector: `list_trainings`, `set_training`, `delete_training`, `list_meditations`, `set_meditation` (z. B. „Trag mir Mo/Mi/Fr Rücken, Brust, Beine ein“).
@@ -84,6 +84,6 @@ Im Reiter **Woche** schaltest du oben zwischen **Woche / Monat / Jahr** um (Mona
 Einmalig `supabase/migrations/0005_locations.sql` im Supabase-SQL-Editor ausführen.
 
 - Tagesseite: unter dem Datum auf **🌍 Land?** tippen und ein Land wählen.
-- Längere Aufenthalte: im Reiter Woche auf **🌍** tippen. Der Zeitraum ist mit der angezeigten Woche oder dem Monat vorbelegt und frei änderbar (max. 400 Tage).
+- Längere Aufenthalte: im Reiter Kalender auf **🌍** tippen. Der Zeitraum ist mit der angezeigten Woche oder dem Monat vorbelegt und frei änderbar (max. 400 Tage).
 - Flaggen erscheinen in Woche, Monat und Jahr. Die Jahresansicht zeigt einen Balken über das ganze Jahr: Tage pro Land, nicht eingetragene Tage bleiben leer.
 - Connector: `list_locations`, `set_location`.

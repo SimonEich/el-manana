@@ -151,7 +151,7 @@ export default function App() {
               Tag
             </TabButton>
             <TabButton active={tab === "week"} onClick={() => setTab("week")}>
-              Woche
+              Kalender
             </TabButton>
             <TabButton active={tab === "notes"} onClick={() => setTab("notes")}>
               Notizen
