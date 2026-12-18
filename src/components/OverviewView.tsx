@@ -1,7 +1,7 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Location, Meditation, Task, Workout } from "@/lib/db";
 import { addMonths, formatMonth, monthEnd, monthGrid, monthStart, parseDay, today, weekDays } from "@/lib/dates";
 import { countryName, flag } from "@/lib/countries";
@@ -208,6 +208,7 @@ function MonthView({
   const data = useRange(from, to);
   const t = today();
   const isCurrent = t >= from && t <= to;
+  const { gridRef, selection, dialog, closeDialog, onPointerDown, consumeClick } = useRangeSelect();
 
   return (
     <div className="flex flex-col gap-6">
@@ -226,7 +227,7 @@ function MonthView({
             <div key={w}>{w}</div>
           ))}
         </div>
-        <div className="grid grid-cols-7 gap-1">
+        <div ref={gridRef} onPointerDown={onPointerDown} className="grid select-none grid-cols-7 gap-1">
           {monthGrid(day)
             .flat()
             .map((d) => {
@@ -246,13 +247,18 @@ function MonthView({
                   tasks={tasks}
                   workout={workout}
                   meditated={meditated}
-                  onOpen={() => onOpenDay(d)}
+                  selected={Boolean(selection && d >= selection.from && d <= selection.to)}
+                  onOpen={() => !consumeClick() && onOpenDay(d)}
                 />
               );
             })}
         </div>
         <Legend />
+        <p className="mt-2 text-center text-xs text-neutral-500">
+          Über mehrere Tage ziehen (am Handy: kurz gedrückt halten, dann ziehen), um ein Land für den Zeitraum einzutragen.
+        </p>
       </section>
+      {dialog && <CountryDialog from={dialog.from} to={dialog.to} onClose={closeDialog} />}
     </div>
   );
 }
@@ -265,9 +271,11 @@ function DayCell({
   workout,
   meditated,
   country,
+  selected,
   onOpen,
 }: {
   country?: string;
+  selected: boolean;
   day: string;
   isToday: boolean;
   past: boolean;
@@ -292,16 +300,20 @@ function DayCell({
   return (
     <button
       type="button"
+      data-day={day}
       onClick={onOpen}
+      onContextMenu={(e) => e.preventDefault()}
       title={label}
       aria-label={label}
       className={`flex aspect-square min-h-12 flex-col items-center justify-between rounded-lg border p-1 text-xs transition-colors hover:border-orange-400/60 ${
-        isToday ? "border-orange-500 ring-1 ring-orange-500/50" : "border-black/10 dark:border-white/10"
-      } bg-white dark:bg-neutral-900`}
+        selected
+          ? "border-orange-500 bg-orange-500/25"
+          : `${isToday ? "border-orange-500 ring-1 ring-orange-500/50" : "border-black/10 dark:border-white/10"} bg-white dark:bg-neutral-900`
+      } [-webkit-touch-callout:none]`}
     >
       <span className="flex w-full items-start justify-between leading-none">
         <span className={isToday ? "font-semibold text-orange-600" : "text-neutral-500"}>{Number(day.slice(8))}</span>
-        {country && <span className="text-sm leading-none">{flag(country)}</span>}
+        {country && <span className="text-base leading-none sm:text-xl">{flag(country)}</span>}
       </span>
       <span className="text-base leading-none">
         {training && (
@@ -409,7 +421,7 @@ function YearView({
               <span className="flex items-center justify-between gap-1">
                 <span className={`text-sm font-semibold capitalize ${current ? "text-orange-600" : ""}`}>{formatMonth(m, false)}</span>
                 {monthCountries.length > 0 && (
-                  <span title={monthCountries.map((c) => `${countryName(c.code)}: ${c.days} Tage`).join(", ")}>
+                  <span className="text-lg leading-none" title={monthCountries.map((c) => `${countryName(c.code)}: ${c.days} Tage`).join(", ")}>
                     {monthCountries.map((c) => flag(c.code)).join("")}
                   </span>
                 )}
@@ -532,4 +544,125 @@ function CountryYearBar({ year, locations }: { year: string; locations: Location
       )}
     </section>
   );
+}
+
+// ---------------------------------------------------------------------------
+// Zeitraum im Monatskalender per Ziehen wählen
+// Maus: drücken und über Tage ziehen. Touch: kurz halten (350 ms), dann ziehen –
+// so bleibt normales Scrollen möglich. Ein Klick ohne Ziehen öffnet den Tag.
+// ---------------------------------------------------------------------------
+
+interface Gesture {
+  id: number;
+  anchor: string;
+  current: string;
+  x: number;
+  y: number;
+  touch: boolean;
+  active: boolean;
+  timer?: number;
+}
+
+function dayAt(x: number, y: number): string | null {
+  return document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-day]")?.dataset.day ?? null;
+}
+
+function useRangeSelect() {
+  const gridRef = useRef<HTMLDivElement>(null);
+  const gesture = useRef<Gesture | null>(null);
+  const suppressClick = useRef(false);
+  const [sel, setSel] = useState<{ a: string; b: string } | null>(null);
+  const [dialog, setDialog] = useState<{ from: string; to: string } | null>(null);
+
+  useEffect(() => {
+    const end = () => {
+      const g = gesture.current;
+      if (g?.timer) window.clearTimeout(g.timer);
+      gesture.current = null;
+      return g;
+    };
+    const onMove = (e: PointerEvent) => {
+      const g = gesture.current;
+      if (!g || e.pointerId !== g.id) return;
+      if (!g.active) {
+        if (g.touch) {
+          // Finger bewegt sich vor Ablauf der Haltezeit → der Nutzer scrollt
+          if (Math.hypot(e.clientX - g.x, e.clientY - g.y) > 10) end();
+          return;
+        }
+        const d = dayAt(e.clientX, e.clientY);
+        if (!d || d === g.anchor) return;
+        g.active = true;
+      }
+      const d = dayAt(e.clientX, e.clientY);
+      if (d && d !== g.current) {
+        g.current = d;
+        setSel({ a: g.anchor, b: d });
+      }
+    };
+    const onUp = (e: PointerEvent) => {
+      const g = gesture.current;
+      if (!g || e.pointerId !== g.id) return;
+      end();
+      if (!g.active) return;
+      suppressClick.current = true;
+      setSel(null);
+      const [from, to] = g.anchor <= g.current ? [g.anchor, g.current] : [g.current, g.anchor];
+      setDialog({ from, to });
+    };
+    const onCancel = () => {
+      end();
+      setSel(null);
+    };
+    // Während des Ziehens am Handy nicht scrollen
+    const onTouchMove = (e: TouchEvent) => {
+      if (gesture.current?.active) e.preventDefault();
+    };
+    const grid = gridRef.current;
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    grid?.addEventListener("touchmove", onTouchMove, { passive: false });
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      grid?.removeEventListener("touchmove", onTouchMove);
+    };
+  }, []);
+
+  function onPointerDown(e: React.PointerEvent) {
+    suppressClick.current = false;
+    if (e.button !== 0) return;
+    const d = (e.target as HTMLElement).closest<HTMLElement>("[data-day]")?.dataset.day;
+    if (!d) return;
+    const g: Gesture = {
+      id: e.pointerId,
+      anchor: d,
+      current: d,
+      x: e.clientX,
+      y: e.clientY,
+      touch: e.pointerType !== "mouse",
+      active: false,
+    };
+    if (g.touch) {
+      g.timer = window.setTimeout(() => {
+        if (gesture.current !== g) return;
+        g.active = true;
+        setSel({ a: d, b: d });
+        navigator.vibrate?.(15);
+      }, 350);
+    }
+    gesture.current = g;
+  }
+
+  /** true, wenn der Klick zu einem Ziehen gehörte (dann den Tag nicht öffnen). */
+  function consumeClick() {
+    const s = suppressClick.current;
+    suppressClick.current = false;
+    return s;
+  }
+
+  const selection = sel ? (sel.a <= sel.b ? { from: sel.a, to: sel.b } : { from: sel.b, to: sel.a }) : null;
+  return { gridRef, selection, dialog, closeDialog: () => setDialog(null), onPointerDown, consumeClick };
 }

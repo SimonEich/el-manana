@@ -110,7 +110,7 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
                   <button type="button" className="text-sm font-semibold hover:underline">
                     {formatDayShort(d)}
                     {locations?.get(d) && (
-                      <span className="ml-1.5" title={countryName(locations.get(d)!.country)}>
+                      <span className="ml-1.5 text-lg leading-none" title={countryName(locations.get(d)!.country)}>
                         {flag(locations.get(d)!.country)}
                       </span>
                     )}

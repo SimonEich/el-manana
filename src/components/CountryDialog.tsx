@@ -18,7 +18,7 @@ export function LocationChip({ day, onOpen }: { day: string; onOpen: () => void 
     >
       {loc ? (
         <>
-          <span aria-hidden>{flag(loc.country)}</span> {countryName(loc.country)}
+          <span aria-hidden className="text-base leading-none">{flag(loc.country)}</span> {countryName(loc.country)}
         </>
       ) : (
         <>
