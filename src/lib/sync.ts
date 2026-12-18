@@ -15,7 +15,11 @@ const PULL_OVERLAP_MS = 5_000; // gegen Transaktionen, die verspätet committen
 const UNIQUE_VIOLATION = "23505";
 
 // Reihenfolge wegen Fremdschlüsseln: Themen vor Notizen vor Bildern.
-const PUSH_ORDER: SyncTable[] = ["topics", "notes", "note_images", "tasks"];
+const PUSH_ORDER: SyncTable[] = ["topics", "notes", "note_images", "tasks", "workouts"];
+
+// Tabellen aus späteren Migrationen: fehlen sie auf dem Server noch, wird nur diese Tabelle übersprungen.
+const OPTIONAL_TABLES = new Set<SyncTable>(["workouts"]);
+const isMissingTable = (error: { code?: string } | null) => error?.code === "PGRST205" || error?.code === "42P01";
 
 export type SyncStatus = "idle" | "syncing" | "offline" | "error";
 
@@ -138,6 +142,7 @@ async function push(): Promise<string | undefined> {
     }
 
     const { error } = await supabase.from(table).upsert(rows.map(toRemote));
+    if (error && OPTIONAL_TABLES.has(table) && isMissingTable(error)) continue;
     if (error) throw error;
     await markClean(table, rows);
   }
@@ -214,6 +219,7 @@ async function pull() {
         .gt("synced_at", since)
         .order("synced_at", { ascending: true })
         .range(from, from + pageSize - 1);
+      if (error && OPTIONAL_TABLES.has(table) && isMissingTable(error)) break;
       if (error) throw error;
       if (!data || data.length === 0) break;
 
@@ -254,7 +260,7 @@ export async function loadImageBlob(id: string, storagePath: string): Promise<Bl
 // Start / Stopp
 // ---------------------------------------------------------------------------
 
-let channel: RealtimeChannel | null = null;
+let channels: RealtimeChannel[] = [];
 let interval: ReturnType<typeof setInterval> | undefined;
 
 const onOnline = () => void syncNow();
@@ -268,15 +274,24 @@ export function startSync(forUserId: string): () => void {
   userId = forUserId;
   const supabase = getSupabase();
 
-  channel = supabase.channel(`sync:${forUserId}`);
-  for (const table of SYNC_TABLES) {
-    channel.on(
-      "postgres_changes",
-      { event: "*", schema: "public", table, filter: `user_id=eq.${forUserId}` },
-      () => requestSync(300),
-    );
-  }
-  channel.subscribe();
+  // Optionale Tabellen bekommen einen eigenen Kanal: fehlt die Tabelle auf dem Server,
+  // scheitert nur dieser Kanal und nicht die Echtzeit-Updates der übrigen.
+  const subscribe = (name: string, tables: SyncTable[]) => {
+    const ch = supabase.channel(name);
+    for (const table of tables) {
+      ch.on(
+        "postgres_changes",
+        { event: "*", schema: "public", table, filter: `user_id=eq.${forUserId}` },
+        () => requestSync(300),
+      );
+    }
+    ch.subscribe();
+    return ch;
+  };
+  channels = [
+    subscribe(`sync:${forUserId}`, SYNC_TABLES.filter((t) => !OPTIONAL_TABLES.has(t))),
+    ...[...OPTIONAL_TABLES].map((t) => subscribe(`sync:${forUserId}:${t}`, [t])),
+  ];
 
   window.addEventListener("online", onOnline);
   window.addEventListener("offline", onOffline);
@@ -292,8 +307,8 @@ export function startSync(forUserId: string): () => void {
     window.removeEventListener("online", onOnline);
     window.removeEventListener("offline", onOffline);
     document.removeEventListener("visibilitychange", onVisible);
-    if (channel) void supabase.removeChannel(channel);
-    channel = null;
+    channels.forEach((ch) => void supabase.removeChannel(ch));
+    channels = [];
   };
 }
 

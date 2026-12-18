@@ -2,6 +2,7 @@ import "server-only";
 import { createMcpHandler } from "mcp-handler";
 import { z } from "zod";
 import * as data from "./data";
+import { TRAINING_KINDS } from "@/lib/training";
 
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum im Format JJJJ-MM-TT");
 const size = z.enum(["S", "M", "L"]);
@@ -12,6 +13,7 @@ Regeln:
 - Ein Tag hat max. 3 Aufgaben. Was nicht passt, gehört ins Backlog (day = null).
 - Größen: S = klein (unter 1 Std.), M = mittel (ca. halber Tag), L = groß (fast ganzer Tag). Schätze fehlende Größen selbst und setze sie mit update_task.
 - Beim Verteilen: an einem Tag höchstens eine L-Aufgabe, große Aufgaben eher früh in der Woche, Wochenenden nur auf ausdrücklichen Wunsch.
+- Training: pro Tag ein Training (z. B. Joggen, Rücken, Brust, Beine, Ruhetag) mit Übungen. Es zählt nicht zu den 3 Aufgaben.
 - Starte meist mit get_overview. Verwende die IDs aus den Antworten.
 - Fasse am Ende kurz zusammen, was du geändert hast. Mit undo_last_change lässt sich der letzte Aufruf rückgängig machen.`;
 
@@ -156,6 +158,51 @@ export function mcpHandlerFor(userId: string) {
           inputSchema: z.object({ day: date, content: z.string().min(1).max(20000), topic: z.string().max(100).optional() }),
         },
         ({ day, content, topic }) => run((ctx) => data.addNote(ctx, day, content, topic)),
+      );
+
+      server.registerTool(
+        "list_trainings",
+        {
+          title: "Trainings anzeigen",
+          description: "Trainings (eins pro Tag) in einem Zeitraum mit Übungen, Erledigt-Status und Zählung.",
+          inputSchema: z.object({ from: date, to: date }),
+        },
+        ({ from, to }) => run((ctx) => data.listWorkouts(ctx, from, to)),
+      );
+
+      server.registerTool(
+        "set_training",
+        {
+          title: "Training setzen",
+          description: `Training für einen Tag eintragen oder ändern: Art wählen, als erledigt markieren, Notiz oder Übungen (mit geschafften Wiederholungen/Minuten) setzen. Arten: ${TRAINING_KINDS.map((k) => k.label).join(", ")} – oder ein eigener Name. Eine neue Art setzt die Übungen auf Vorschläge zurück.`,
+          inputSchema: z.object({
+            day: date,
+            kind: z.string().min(1).max(60).optional(),
+            done: z.boolean().optional(),
+            note: z.string().max(2000).nullable().optional(),
+            exercises: z
+              .array(
+                z.object({
+                  name: z.string().min(1).max(80),
+                  unit: z.enum(["reps", "min"]).describe("reps = Wiederholungen, min = Minuten"),
+                  value: z.number().min(0).nullable().default(null),
+                }),
+              )
+              .max(30)
+              .optional(),
+          }),
+        },
+        ({ day, ...changes }) => run((ctx) => data.setWorkout(ctx, day, changes)),
+      );
+
+      server.registerTool(
+        "delete_training",
+        {
+          title: "Training entfernen",
+          description: "Training eines Tages entfernen.",
+          inputSchema: z.object({ day: date }),
+        },
+        ({ day }) => run((ctx) => data.deleteWorkout(ctx, day)),
       );
 
       server.registerTool(

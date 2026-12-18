@@ -1,6 +1,7 @@
 import "server-only";
 import { addDays, isoWeek, isWeekend, weekDays } from "@/lib/dates";
 import { getAdmin } from "@/lib/server/admin";
+import { defaultExercises, findTrainingKind, trainingKind } from "@/lib/training";
 
 /**
  * Datenzugriff für die KI-Werkzeuge. Jede Funktion arbeitet für genau einen Nutzer
@@ -56,7 +57,7 @@ export class Ctx {
     return getAdmin();
   }
 
-  async log(entity: "tasks" | "notes" | "topics", entityId: string, before: unknown, after: unknown, summary: string) {
+  async log(entity: "tasks" | "notes" | "topics" | "workouts", entityId: string, before: unknown, after: unknown, summary: string) {
     this.changes++;
     const { error } = await this.db.from("change_log").insert({
       user_id: this.userId,
@@ -143,6 +144,7 @@ export function view(t: TaskRow) {
 export async function week(ctx: Ctx, day: string) {
   const days = weekDays(day);
   const tasks = await tasksBetween(ctx, days[0], days[6]);
+  const trainings = await workoutsBetween(ctx, days[0], days[6]).catch(() => [] as WorkoutRow[]);
   return {
     kw: isoWeek(day),
     von: days[0],
@@ -154,6 +156,10 @@ export async function week(ctx: Ctx, day: string) {
         wochenende: isWeekend(d),
         freie_plaetze: MAX_PER_DAY - list.length,
         aufgaben: list.map(view),
+        training: (() => {
+          const w = trainings.find((t) => t.day === d);
+          return w ? workoutView(w) : null;
+        })(),
       };
     }),
   };
@@ -349,6 +355,124 @@ export async function addNote(ctx: Ctx, day: string, content: string, topic?: st
   if (error) throw error;
   await ctx.log("notes", row.id, null, row, `Notiz angelegt am ${day}`);
   return { id: row.id, tag: day, thema: topic?.trim() || null };
+}
+
+// ---------------------------------------------------------------------------
+// Training (eins pro Tag)
+// ---------------------------------------------------------------------------
+
+interface WorkoutRow {
+  id: string;
+  user_id: string;
+  day: string;
+  kind: string;
+  done: boolean;
+  exercises: { name: string; unit: "reps" | "min"; value: number | null }[];
+  note: string | null;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export function workoutView(w: WorkoutRow) {
+  const kind = trainingKind(w.kind);
+  return {
+    tag: w.day,
+    training: `${kind.emoji} ${kind.label}`,
+    erledigt: w.done,
+    uebungen: w.exercises.map((e) => ({
+      name: e.name,
+      einheit: e.unit === "reps" ? "Wiederholungen" : "Minuten",
+      geschafft: e.value,
+    })),
+    notiz: w.note ?? undefined,
+  };
+}
+
+/** Je Tag das zuletzt geänderte Training. */
+export async function workoutsBetween(ctx: Ctx, from: string, to: string): Promise<WorkoutRow[]> {
+  const { data, error } = await ctx.db
+    .from("workouts")
+    .select("*")
+    .eq("user_id", ctx.userId)
+    .is("deleted_at", null)
+    .gte("day", from)
+    .lte("day", to)
+    .order("updated_at", { ascending: false });
+  if (error?.code === "PGRST205" || error?.code === "42P01") {
+    throw new Error("Training ist noch nicht eingerichtet: supabase/migrations/0003_training.sql in Supabase ausführen.");
+  }
+  if (error) throw error;
+  const byDay = new Map<string, WorkoutRow>();
+  for (const w of data as WorkoutRow[]) if (!byDay.has(w.day)) byDay.set(w.day, w);
+  return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
+
+export async function listWorkouts(ctx: Ctx, from: string, to: string) {
+  const rows = await workoutsBetween(ctx, from, to);
+  return {
+    trainings: rows.map(workoutView),
+    erledigt: rows.filter((w) => w.done && w.kind !== "ruhetag").length,
+    geplant: rows.filter((w) => w.kind !== "ruhetag").length,
+  };
+}
+
+/**
+ * Training eines Tages setzen oder ändern. kind = Art (z. B. „Rücken“) oder eigener Name;
+ * eine neue Art setzt die Übungen auf die Vorschläge zurück.
+ */
+export async function setWorkout(
+  ctx: Ctx,
+  day: string,
+  changes: { kind?: string; done?: boolean; note?: string | null; exercises?: WorkoutRow["exercises"] },
+) {
+  const [before] = await workoutsBetween(ctx, day, day);
+  const kindKey = changes.kind ? (findTrainingKind(changes.kind)?.key ?? changes.kind.trim()) : undefined;
+  if (!before && !kindKey) throw new Error(`Am ${day} ist noch kein Training eingetragen – gib eine Art an.`);
+
+  const stamp = now();
+  const row: WorkoutRow = before
+    ? { ...before, updated_at: stamp }
+    : {
+        id: crypto.randomUUID(),
+        user_id: ctx.userId,
+        day,
+        kind: kindKey!,
+        done: false,
+        exercises: defaultExercises(kindKey!),
+        note: null,
+        updated_at: stamp,
+        deleted_at: null,
+      };
+  if (before && kindKey && kindKey !== before.kind) {
+    row.kind = kindKey;
+    row.exercises = defaultExercises(kindKey);
+    row.done = false;
+  }
+  if (changes.exercises) row.exercises = changes.exercises;
+  if (changes.done !== undefined) row.done = changes.done;
+  if (changes.note !== undefined) row.note = changes.note?.trim() || null;
+
+  const clean: Record<string, unknown> = { ...row };
+  delete clean.synced_at;
+  const { data, error } = await ctx.db.from("workouts").upsert(clean).select("*").single();
+  if (error) throw error;
+  await ctx.log("workouts", row.id, before ?? null, data, `Training ${day}: ${trainingKind(row.kind).label}`);
+  return workoutView(data as WorkoutRow);
+}
+
+export async function deleteWorkout(ctx: Ctx, day: string) {
+  const [before] = await workoutsBetween(ctx, day, day);
+  if (!before) return { hinweis: `Am ${day} ist kein Training eingetragen.` };
+  const { data, error } = await ctx.db
+    .from("workouts")
+    .update({ deleted_at: now(), updated_at: now() })
+    .eq("user_id", ctx.userId)
+    .eq("id", before.id)
+    .select("*")
+    .single();
+  if (error) throw error;
+  await ctx.log("workouts", before.id, before, data, `Training entfernt am ${day}`);
+  return { entfernt: trainingKind(before.kind).label, tag: day };
 }
 
 // ---------------------------------------------------------------------------

@@ -51,6 +51,25 @@ export interface NoteImage extends SyncFields {
   storage_path: string;
 }
 
+export type ExerciseUnit = "reps" | "min";
+
+export interface Exercise {
+  name: string;
+  unit: ExerciseUnit;
+  /** geschaffte Wiederholungen bzw. Minuten – freiwillig */
+  value: number | null;
+}
+
+/** Training eines Tages (z. B. Rücken, Joggen). */
+export interface Workout extends SyncFields {
+  day: string;
+  /** Schlüssel aus src/lib/training.ts oder eigener Name */
+  kind: string;
+  done: boolean;
+  exercises: Exercise[];
+  note: string | null;
+}
+
 /** Bilddaten lokal, damit Bilder offline angezeigt und später hochgeladen werden können. */
 export interface ImageBlob {
   id: string;
@@ -63,7 +82,7 @@ export interface Meta {
   value: string;
 }
 
-export const SYNC_TABLES = ["topics", "tasks", "notes", "note_images"] as const;
+export const SYNC_TABLES = ["topics", "tasks", "notes", "note_images", "workouts"] as const;
 export type SyncTable = (typeof SYNC_TABLES)[number];
 
 export const db = new Dexie("el-manana") as Dexie & {
@@ -71,6 +90,7 @@ export const db = new Dexie("el-manana") as Dexie & {
   tasks: EntityTable<Task, "id">;
   notes: EntityTable<Note, "id">;
   note_images: EntityTable<NoteImage, "id">;
+  workouts: EntityTable<Workout, "id">;
   image_blobs: EntityTable<ImageBlob, "id">;
   meta: EntityTable<Meta, "key">;
 };
@@ -82,6 +102,10 @@ db.version(1).stores({
   note_images: "id, note_id, dirty",
   image_blobs: "id, uploaded",
   meta: "key",
+});
+
+db.version(2).stores({
+  workouts: "id, user_id, day, [user_id+day], dirty",
 });
 
 export function nowIso(): string {

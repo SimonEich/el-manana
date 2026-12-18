@@ -11,6 +11,7 @@ import BacklogView from "./BacklogView";
 import DayView from "./DayView";
 import ConnectDialog from "./ConnectDialog";
 import NotesView from "./NotesView";
+import TrainingPage from "./TrainingPage";
 import PasswordDialog from "./PasswordDialog";
 import WeekView from "./WeekView";
 
@@ -24,6 +25,14 @@ export default function App() {
   const [day, setDay] = useState(today);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [connectOpen, setConnectOpen] = useState(false);
+  const [trainingDay, setTrainingDay] = useState<string | null>(null);
+
+  // Trainingsseite als eigene „Seite“: die Zurück-Taste von Browser/Handy schließt sie.
+  useEffect(() => {
+    const onPop = () => setTrainingDay(null);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   // Anmeldestatus (funktioniert auch offline: die Session liegt lokal).
   useEffect(() => {
@@ -77,6 +86,17 @@ export default function App() {
   }
   if (!userId) return <div className="flex-1" />;
 
+  function openTraining(d: string) {
+    window.history.pushState({ training: d }, "");
+    setTrainingDay(d);
+    window.scrollTo(0, 0);
+  }
+
+  function closeTraining() {
+    if (window.history.state?.training) window.history.back();
+    else setTrainingDay(null);
+  }
+
   function openDay(d: string) {
     setDay(d);
     setTab("day");
@@ -119,25 +139,31 @@ export default function App() {
         </div>
       </header>
 
-      <nav className="mb-6 flex gap-1 rounded-xl bg-neutral-200/60 p-1 text-sm dark:bg-neutral-800/60">
-        <TabButton active={tab === "day"} onClick={() => setTab("day")}>
-          Tag
-        </TabButton>
-        <TabButton active={tab === "week"} onClick={() => setTab("week")}>
-          Woche
-        </TabButton>
-        <TabButton active={tab === "notes"} onClick={() => setTab("notes")}>
-          Notizen
-        </TabButton>
-        <TabButton active={tab === "backlog"} onClick={() => setTab("backlog")}>
-          Backlog
-        </TabButton>
-      </nav>
-
-      {tab === "day" && <DayView day={day} onDayChange={setDay} />}
-      {tab === "week" && <WeekView day={day} onDayChange={setDay} onOpenDay={openDay} />}
-      {tab === "notes" && <NotesView onOpenDay={openDay} />}
-      {tab === "backlog" && <BacklogView />}
+      {trainingDay ? (
+        <TrainingPage day={trainingDay} onBack={closeTraining} />
+      ) : (
+        <>
+          <nav className="mb-6 flex gap-1 rounded-xl bg-neutral-200/60 p-1 text-sm dark:bg-neutral-800/60">
+            <TabButton active={tab === "day"} onClick={() => setTab("day")}>
+              Tag
+            </TabButton>
+            <TabButton active={tab === "week"} onClick={() => setTab("week")}>
+              Woche
+            </TabButton>
+            <TabButton active={tab === "notes"} onClick={() => setTab("notes")}>
+              Notizen
+            </TabButton>
+            <TabButton active={tab === "backlog"} onClick={() => setTab("backlog")}>
+              Backlog
+            </TabButton>
+          </nav>
+    
+          {tab === "day" && <DayView day={day} onDayChange={setDay} onOpenTraining={() => openTraining(day)} />}
+          {tab === "week" && <WeekView day={day} onDayChange={setDay} onOpenDay={openDay} />}
+          {tab === "notes" && <NotesView onOpenDay={openDay} />}
+          {tab === "backlog" && <BacklogView />}
+        </>
+      )}
       {passwordOpen && <PasswordDialog onClose={() => setPasswordOpen(false)} />}
       {connectOpen && <ConnectDialog onClose={() => setConnectOpen(false)} />}
     </div>

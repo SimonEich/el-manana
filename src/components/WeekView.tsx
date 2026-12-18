@@ -4,7 +4,8 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useState } from "react";
 import type { Task } from "@/lib/db";
 import { addDays, formatDayShort, formatRange, isoWeek, isWeekend, today, weekDays } from "@/lib/dates";
-import { moveTask, notesInRange, scheduleOnFirstFreeDay, tasksInRange, toggleTask } from "@/lib/repo";
+import { moveTask, notesInRange, scheduleOnFirstFreeDay, tasksInRange, toggleTask, workoutsBetween } from "@/lib/repo";
+import { trainingKind } from "@/lib/training";
 
 /**
  * Wochenübersicht (KW): Tage Mo–So mit ihren Aufgaben, Bilanz der Woche
@@ -24,6 +25,7 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
 
   const tasks = useLiveQuery(() => tasksInRange(from, to), [from, to]);
   const notes = useLiveQuery(() => notesInRange(from, to), [from, to]);
+  const workouts = useLiveQuery(() => workoutsBetween(from, to), [from, to]);
   const leftovers = useLiveQuery(
     async () => (await tasksInRange(prevFrom, prevTo)).filter((t) => t.status === "open"),
     [prevFrom, prevTo],
@@ -80,6 +82,8 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
             const noteCount = (notes ?? []).filter((n) => n.day === d).length;
             const weekend = isWeekend(d);
             const isToday = d === today();
+            const workout = workouts?.get(d);
+            const training = workout ? trainingKind(workout.kind) : null;
             return (
               <li
                 key={d}
@@ -97,6 +101,19 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
                     {formatDayShort(d)}
                     {isToday && <span className="ml-2 text-xs font-medium text-orange-600">Heute</span>}
                   </button>
+                  {training && (
+                    <span
+                      title={`${training.label}${workout?.done ? " – erledigt" : ""}`}
+                      className={`ml-auto rounded-full px-2 py-0.5 text-xs ${
+                        workout?.done
+                          ? "bg-green-500/20 text-green-700 dark:text-green-400"
+                          : "bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
+                      }`}
+                    >
+                      {training.emoji} {training.label}
+                      {workout?.done && " ✓"}
+                    </span>
+                  )}
                   <span className="text-xs text-neutral-400">
                     {dayTasks.length}/3{noteCount > 0 && ` · ${noteCount} ${noteCount === 1 ? "Notiz" : "Notizen"}`}
                   </span>

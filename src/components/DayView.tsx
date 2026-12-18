@@ -6,8 +6,17 @@ import { addDays, formatDayLong, isoWeek, isWeekend, today } from "@/lib/dates";
 import { addNote, addTask, MAX_TASKS_PER_DAY, notesForDay, tasksForDay } from "@/lib/repo";
 import NoteCard from "./NoteCard";
 import TaskRow from "./TaskRow";
+import { TrainingButton } from "./TrainingPage";
 
-export default function DayView({ day, onDayChange }: { day: string; onDayChange: (day: string) => void }) {
+export default function DayView({
+  day,
+  onDayChange,
+  onOpenTraining,
+}: {
+  day: string;
+  onDayChange: (day: string) => void;
+  onOpenTraining: () => void;
+}) {
   const tasks = useLiveQuery(() => tasksForDay(day), [day]);
   const notes = useLiveQuery(() => notesForDay(day), [day]);
   const [message, setMessage] = useState<string | null>(null);
@@ -55,7 +64,10 @@ export default function DayView({ day, onDayChange }: { day: string; onDayChange
 
       {/* 3 Main Tasks */}
       <section>
-        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-neutral-500">3 Main Tasks</h2>
+        <div className="mb-3 flex items-end justify-between gap-3">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">3 Main Tasks</h2>
+          <TrainingButton day={day} onOpen={onOpenTraining} />
+        </div>
         <ul className="flex flex-col gap-2">
           {tasks?.map((task) => (
             <TaskRow key={task.id} task={task} day={day} onMessage={setMessage} />

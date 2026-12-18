@@ -47,6 +47,14 @@ Dann http://localhost:3000 öffnen.
 Werkzeuge: Überblick, Woche, Aufgaben auflisten, freie Plätze, anlegen/ändern/verschieben/löschen,
 Notizen durchsuchen/anlegen, letzte KI-Änderung rückgängig machen (`src/lib/mcp/`).
 
+## Training
+1. In Supabase `supabase/migrations/0003_training.sql` im SQL Editor ausführen.
+2. Auf der Tagesseite rechts neben „3 Main Tasks“ auf den Training-Button tippen, Art wählen (Joggen, Rücken, Brust …).
+3. In der Detailansicht Übungen abhaken: „Gemacht?“ setzen, Wiederholungen/Minuten freiwillig eintragen.
+   Der Button zeigt das Emoji der Art und wird grün, wenn das Training erledigt ist.
+
+Über den Connector: `list_trainings`, `set_training`, `delete_training` (z. B. „Trag mir Mo/Mi/Fr Rücken, Brust, Beine ein“).
+
 ## Aufbau
 - `src/lib/db.ts` – lokale Datenbank (IndexedDB über Dexie); die UI liest und schreibt nur hier
 - `src/lib/sync.ts` – Abgleich mit Supabase (Push der geänderten Zeilen, Pull per Zeitstempel, Realtime)
@@ -56,5 +64,6 @@ Notizen durchsuchen/anlegen, letzte KI-Änderung rückgängig machen (`src/lib/m
 - `src/app/manifest.ts` – Web-App-Manifest (Name, Icons, Vollbild)
 - `src/app/api/mcp/[token]/route.ts` – MCP-Endpunkt für Claude (Schlüssel in der URL)
 - `src/lib/mcp/` – KI-Werkzeuge und Datenzugriff inkl. Änderungsprotokoll
+- `src/lib/training.ts` – Trainingsarten mit Emoji und Standard-Übungen
 - `src/components/` – Oberfläche (Tag, Backlog, Aufgaben, Notizen)
 # El-Ma-ana

@@ -1,4 +1,5 @@
-import { db, newId, nowIso, type Note, type Task, type TaskSize, type Topic } from "./db";
+import { db, newId, nowIso, type Exercise, type Note, type Task, type TaskSize, type Topic, type Workout } from "./db";
+import { defaultExercises } from "./training";
 import { requestSync } from "./sync";
 
 export const MAX_TASKS_PER_DAY = 3;
@@ -286,4 +287,68 @@ export async function scheduleOnFirstFreeDay(
     if (await moveTask(id, d)) return d;
   }
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// Training (eins pro Tag)
+// ---------------------------------------------------------------------------
+
+/** Training eines Tages (bei mehreren, z. B. von zwei Geräten, das zuletzt geänderte). */
+export async function workoutForDay(day: string): Promise<Workout | null> {
+  const rows = (await db.workouts.where({ user_id: uid(), day }).toArray()).filter((w) => !w.deleted_at);
+  rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  return rows[0] ?? null;
+}
+
+/** Trainings in einem Zeitraum, je Tag eins. */
+export async function workoutsBetween(from: string, to: string): Promise<Map<string, Workout>> {
+  const rows = await db.workouts
+    .where("[user_id+day]")
+    .between([uid(), from], [uid(), to], true, true)
+    .toArray();
+  const byDay = new Map<string, Workout>();
+  for (const w of rows) {
+    if (w.deleted_at) continue;
+    const prev = byDay.get(w.day);
+    if (!prev || w.updated_at > prev.updated_at) byDay.set(w.day, w);
+  }
+  return byDay;
+}
+
+/** Training für den Tag wählen bzw. wechseln (Übungen werden auf die Vorschläge der Art gesetzt). */
+export async function chooseWorkout(day: string, kind: string): Promise<Workout> {
+  const existing = await workoutForDay(day);
+  const row: Workout = existing
+    ? { ...existing, kind, done: false, exercises: defaultExercises(kind), ...stamp() }
+    : {
+        id: newId(),
+        user_id: uid(),
+        day,
+        kind,
+        done: false,
+        exercises: defaultExercises(kind),
+        note: null,
+        deleted_at: null,
+        ...stamp(),
+      };
+  await db.workouts.put(row);
+  requestSync();
+  return row;
+}
+
+export async function updateWorkout(
+  id: string,
+  patch: Partial<Pick<Workout, "done" | "exercises" | "note">>,
+) {
+  await db.workouts.update(id, { ...patch, ...stamp() });
+  requestSync();
+}
+
+export async function setExercises(id: string, exercises: Exercise[]) {
+  await updateWorkout(id, { exercises });
+}
+
+export async function removeWorkout(id: string) {
+  await db.workouts.update(id, { deleted_at: nowIso(), ...stamp() });
+  requestSync();
 }
