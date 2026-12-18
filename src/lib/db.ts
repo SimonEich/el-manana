@@ -70,6 +70,14 @@ export interface Workout extends SyncFields {
   note: string | null;
 }
 
+/** Meditation eines Tages. */
+export interface Meditation extends SyncFields {
+  day: string;
+  done: boolean;
+  /** meditierte Minuten (vom Timer oder leer) */
+  minutes: number | null;
+}
+
 /** Bilddaten lokal, damit Bilder offline angezeigt und später hochgeladen werden können. */
 export interface ImageBlob {
   id: string;
@@ -82,7 +90,7 @@ export interface Meta {
   value: string;
 }
 
-export const SYNC_TABLES = ["topics", "tasks", "notes", "note_images", "workouts"] as const;
+export const SYNC_TABLES = ["topics", "tasks", "notes", "note_images", "workouts", "meditations"] as const;
 export type SyncTable = (typeof SYNC_TABLES)[number];
 
 export const db = new Dexie("el-manana") as Dexie & {
@@ -91,6 +99,7 @@ export const db = new Dexie("el-manana") as Dexie & {
   notes: EntityTable<Note, "id">;
   note_images: EntityTable<NoteImage, "id">;
   workouts: EntityTable<Workout, "id">;
+  meditations: EntityTable<Meditation, "id">;
   image_blobs: EntityTable<ImageBlob, "id">;
   meta: EntityTable<Meta, "key">;
 };
@@ -106,6 +115,10 @@ db.version(1).stores({
 
 db.version(2).stores({
   workouts: "id, user_id, day, [user_id+day], dirty",
+});
+
+db.version(3).stores({
+  meditations: "id, user_id, day, [user_id+day], dirty",
 });
 
 export function nowIso(): string {

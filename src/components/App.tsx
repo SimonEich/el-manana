@@ -11,6 +11,7 @@ import BacklogView from "./BacklogView";
 import DayView from "./DayView";
 import ConnectDialog from "./ConnectDialog";
 import NotesView from "./NotesView";
+import MeditationPage from "./MeditationPage";
 import TrainingPage from "./TrainingPage";
 import PasswordDialog from "./PasswordDialog";
 import WeekView from "./WeekView";
@@ -25,11 +26,11 @@ export default function App() {
   const [day, setDay] = useState(today);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [connectOpen, setConnectOpen] = useState(false);
-  const [trainingDay, setTrainingDay] = useState<string | null>(null);
+  const [subPage, setSubPage] = useState<{ kind: "training" | "meditation"; day: string } | null>(null);
 
-  // Trainingsseite als eigene „Seite“: die Zurück-Taste von Browser/Handy schließt sie.
+  // Training/Meditation als eigene „Seite“: die Zurück-Taste von Browser/Handy schließt sie.
   useEffect(() => {
-    const onPop = () => setTrainingDay(null);
+    const onPop = () => setSubPage(null);
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
@@ -86,15 +87,15 @@ export default function App() {
   }
   if (!userId) return <div className="flex-1" />;
 
-  function openTraining(d: string) {
-    window.history.pushState({ training: d }, "");
-    setTrainingDay(d);
+  function openSubPage(kind: "training" | "meditation", d: string) {
+    window.history.pushState({ subPage: kind }, "");
+    setSubPage({ kind, day: d });
     window.scrollTo(0, 0);
   }
 
-  function closeTraining() {
-    if (window.history.state?.training) window.history.back();
-    else setTrainingDay(null);
+  function closeSubPage() {
+    if (window.history.state?.subPage) window.history.back();
+    else setSubPage(null);
   }
 
   function openDay(d: string) {
@@ -139,8 +140,10 @@ export default function App() {
         </div>
       </header>
 
-      {trainingDay ? (
-        <TrainingPage day={trainingDay} onBack={closeTraining} />
+      {subPage?.kind === "training" ? (
+        <TrainingPage day={subPage.day} onBack={closeSubPage} />
+      ) : subPage?.kind === "meditation" ? (
+        <MeditationPage day={subPage.day} onBack={closeSubPage} />
       ) : (
         <>
           <nav className="mb-6 flex gap-1 rounded-xl bg-neutral-200/60 p-1 text-sm dark:bg-neutral-800/60">
@@ -158,7 +161,14 @@ export default function App() {
             </TabButton>
           </nav>
     
-          {tab === "day" && <DayView day={day} onDayChange={setDay} onOpenTraining={() => openTraining(day)} />}
+          {tab === "day" && (
+            <DayView
+              day={day}
+              onDayChange={setDay}
+              onOpenTraining={() => openSubPage("training", day)}
+              onOpenMeditation={() => openSubPage("meditation", day)}
+            />
+          )}
           {tab === "week" && <WeekView day={day} onDayChange={setDay} onOpenDay={openDay} />}
           {tab === "notes" && <NotesView onOpenDay={openDay} />}
           {tab === "backlog" && <BacklogView />}

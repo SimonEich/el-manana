@@ -4,7 +4,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useState } from "react";
 import type { Task } from "@/lib/db";
 import { addDays, formatDayShort, formatRange, isoWeek, isWeekend, today, weekDays } from "@/lib/dates";
-import { moveTask, notesInRange, scheduleOnFirstFreeDay, tasksInRange, toggleTask, workoutsBetween } from "@/lib/repo";
+import { moveTask, notesInRange, meditationsBetween, scheduleOnFirstFreeDay, tasksInRange, toggleTask, workoutsBetween } from "@/lib/repo";
 import { trainingKind } from "@/lib/training";
 
 /**
@@ -26,6 +26,7 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
   const tasks = useLiveQuery(() => tasksInRange(from, to), [from, to]);
   const notes = useLiveQuery(() => notesInRange(from, to), [from, to]);
   const workouts = useLiveQuery(() => workoutsBetween(from, to), [from, to]);
+  const meditations = useLiveQuery(() => meditationsBetween(from, to), [from, to]);
   const leftovers = useLiveQuery(
     async () => (await tasksInRange(prevFrom, prevTo)).filter((t) => t.status === "open"),
     [prevFrom, prevTo],
@@ -34,6 +35,9 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
 
   const done = tasks?.filter((t) => t.status === "done").length ?? 0;
   const planned = tasks?.length ?? 0;
+  const trainingsPlanned = [...(workouts?.values() ?? [])].filter((w) => w.kind !== "ruhetag");
+  const trainingsDone = trainingsPlanned.filter((w) => w.done).length;
+  const meditatedDays = [...(meditations?.values() ?? [])].filter((m) => m.done).length;
 
   async function schedule(task: Task) {
     // In der laufenden Woche ab heute einplanen, sonst ab Montag.
@@ -72,6 +76,10 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
         <Stat label="Offen" value={planned - done} />
         <Stat label="Notizen" value={notes?.length ?? 0} />
       </section>
+      <section className="-mt-4 grid grid-cols-2 gap-2 text-center">
+        <Stat label="Trainiert / geplant" value={`${trainingsDone} / ${trainingsPlanned.length}`} />
+        <Stat label="Tage meditiert" value={meditatedDays} />
+      </section>
 
       {/* Tage */}
       <section>
@@ -101,19 +109,23 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
                     {formatDayShort(d)}
                     {isToday && <span className="ml-2 text-xs font-medium text-orange-600">Heute</span>}
                   </button>
-                  {training && (
-                    <span
-                      title={`${training.label}${workout?.done ? " – erledigt" : ""}`}
-                      className={`ml-auto rounded-full px-2 py-0.5 text-xs ${
-                        workout?.done
-                          ? "bg-green-500/20 text-green-700 dark:text-green-400"
-                          : "bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300"
-                      }`}
-                    >
-                      {training.emoji} {training.label}
-                      {workout?.done && " ✓"}
-                    </span>
-                  )}
+                  <span className="ml-auto flex items-center gap-1">
+                    {training && workout && (
+                      <TrainingBadge
+                        emoji={training.emoji}
+                        label={training.label}
+                        state={workout.done ? "done" : d < today() ? "missed" : "planned"}
+                      />
+                    )}
+                    {meditations?.get(d)?.done && (
+                      <span
+                        title={`Meditiert${meditations.get(d)?.minutes ? ` (${meditations.get(d)?.minutes} Min.)` : ""}`}
+                        className="rounded-full bg-green-500/20 px-2 py-0.5 text-xs text-green-700 dark:text-green-400"
+                      >
+                        🪷 ✓
+                      </span>
+                    )}
+                  </span>
                   <span className="text-xs text-neutral-400">
                     {dayTasks.length}/3{noteCount > 0 && ` · ${noteCount} ${noteCount === 1 ? "Notiz" : "Notizen"}`}
                   </span>
@@ -182,12 +194,12 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
         {message && <p className="mt-2 text-sm text-orange-700 dark:text-orange-400">{message}</p>}
       </section>
 
-      <p className="text-xs text-neutral-400">Die KI-Zusammenfassung der Woche kommt mit der KI-Anbindung (Phase 5).</p>
+      <p className="text-xs text-neutral-400">Wochenrückblick: in claude.ai mit dem El-Mañana-Connector „Mach mir einen Rückblick auf diese Woche“ fragen.</p>
     </div>
   );
 }
 
-function Stat({ label, value }: { label: string; value: number }) {
+function Stat({ label, value }: { label: string; value: number | string }) {
   return (
     <div className="rounded-xl border border-black/10 bg-white py-3 dark:border-white/10 dark:bg-neutral-900">
       <div className="text-2xl font-semibold">{value}</div>
@@ -206,5 +218,21 @@ function NavButton({ label, onClick, children }: { label: string; onClick: () =>
     >
       {children}
     </button>
+  );
+}
+
+function TrainingBadge({ emoji, label, state }: { emoji: string; label: string; state: "planned" | "done" | "missed" }) {
+  const styles = {
+    done: "bg-green-500/20 text-green-700 dark:text-green-400",
+    planned: "border border-dashed border-neutral-400 text-neutral-600 dark:border-neutral-600 dark:text-neutral-300",
+    missed: "bg-neutral-100 text-neutral-400 line-through dark:bg-neutral-800",
+  }[state];
+  const suffix = { done: " ✓", planned: " · geplant", missed: "" }[state];
+  const title = { done: "trainiert", planned: "geplant", missed: "nicht gemacht" }[state];
+  return (
+    <span title={`${label}: ${title}`} className={`rounded-full px-2 py-0.5 text-xs ${styles}`}>
+      {emoji} {label}
+      {suffix}
+    </span>
   );
 }

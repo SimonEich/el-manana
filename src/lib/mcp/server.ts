@@ -13,7 +13,7 @@ Regeln:
 - Ein Tag hat max. 3 Aufgaben. Was nicht passt, gehört ins Backlog (day = null).
 - Größen: S = klein (unter 1 Std.), M = mittel (ca. halber Tag), L = groß (fast ganzer Tag). Schätze fehlende Größen selbst und setze sie mit update_task.
 - Beim Verteilen: an einem Tag höchstens eine L-Aufgabe, große Aufgaben eher früh in der Woche, Wochenenden nur auf ausdrücklichen Wunsch.
-- Training: pro Tag ein Training (z. B. Joggen, Rücken, Brust, Beine, Ruhetag) mit Übungen. Es zählt nicht zu den 3 Aufgaben.
+- Training: pro Tag ein Training (z. B. Joggen, Rücken, Brust, Beine, Ruhetag) mit Übungen. Es zählt nicht zu den 3 Aufgaben. Dazu pro Tag Meditation (ja/nein, Minuten). Abhaken (erledigt/meditiert) geht nur bis heute, planen auch für später.
 - Starte meist mit get_overview. Verwende die IDs aus den Antworten.
 - Fasse am Ende kurz zusammen, was du geändert hast. Mit undo_last_change lässt sich der letzte Aufruf rückgängig machen.`;
 
@@ -203,6 +203,33 @@ export function mcpHandlerFor(userId: string) {
           inputSchema: z.object({ day: date }),
         },
         ({ day }) => run((ctx) => data.deleteWorkout(ctx, day)),
+      );
+
+      server.registerTool(
+        "list_meditations",
+        {
+          title: "Meditation anzeigen",
+          description: "An welchen Tagen im Zeitraum meditiert wurde (mit Minuten, falls mit dem Timer).",
+          inputSchema: z.object({ from: date, to: date }),
+        },
+        ({ from, to }) =>
+          run(async (ctx) => {
+            const rows = await data.meditationsBetween(ctx, from, to);
+            return {
+              tage: rows.map((m) => ({ tag: m.day, meditiert: m.done, minuten: m.minutes })),
+              tage_meditiert: rows.filter((m) => m.done).length,
+            };
+          }),
+      );
+
+      server.registerTool(
+        "set_meditation",
+        {
+          title: "Meditation eintragen",
+          description: "Für einen Tag (bis heute) eintragen, ob meditiert wurde, optional mit Minuten.",
+          inputSchema: z.object({ day: date, done: z.boolean(), minutes: z.number().int().min(1).max(600).nullable().optional() }),
+        },
+        ({ day, done, minutes }) => run((ctx) => data.setMeditation(ctx, day, done, minutes)),
       );
 
       server.registerTool(

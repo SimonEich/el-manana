@@ -57,7 +57,7 @@ export class Ctx {
     return getAdmin();
   }
 
-  async log(entity: "tasks" | "notes" | "topics" | "workouts", entityId: string, before: unknown, after: unknown, summary: string) {
+  async log(entity: "tasks" | "notes" | "topics" | "workouts" | "meditations", entityId: string, before: unknown, after: unknown, summary: string) {
     this.changes++;
     const { error } = await this.db.from("change_log").insert({
       user_id: this.userId,
@@ -145,6 +145,7 @@ export async function week(ctx: Ctx, day: string) {
   const days = weekDays(day);
   const tasks = await tasksBetween(ctx, days[0], days[6]);
   const trainings = await workoutsBetween(ctx, days[0], days[6]).catch(() => [] as WorkoutRow[]);
+  const meditated = await meditationsBetween(ctx, days[0], days[6]).catch(() => [] as MeditationRow[]);
   return {
     kw: isoWeek(day),
     von: days[0],
@@ -159,6 +160,10 @@ export async function week(ctx: Ctx, day: string) {
         training: (() => {
           const w = trainings.find((t) => t.day === d);
           return w ? workoutView(w) : null;
+        })(),
+        meditiert: (() => {
+          const m = meditated.find((x) => x.day === d);
+          return m?.done ? (m.minutes ? `ja, ${m.minutes} Min.` : "ja") : false;
         })(),
       };
     }),
@@ -449,6 +454,7 @@ export async function setWorkout(
     row.done = false;
   }
   if (changes.exercises) row.exercises = changes.exercises;
+  if (changes.done && day > todayIn()) throw new Error("Ein Training kann erst an dem Tag selbst als erledigt markiert werden.");
   if (changes.done !== undefined) row.done = changes.done;
   if (changes.note !== undefined) row.note = changes.note?.trim() || null;
 
@@ -473,6 +479,52 @@ export async function deleteWorkout(ctx: Ctx, day: string) {
   if (error) throw error;
   await ctx.log("workouts", before.id, before, data, `Training entfernt am ${day}`);
   return { entfernt: trainingKind(before.kind).label, tag: day };
+}
+
+// ---------------------------------------------------------------------------
+// Meditation (eins pro Tag)
+// ---------------------------------------------------------------------------
+
+interface MeditationRow {
+  id: string;
+  user_id: string;
+  day: string;
+  done: boolean;
+  minutes: number | null;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export async function meditationsBetween(ctx: Ctx, from: string, to: string): Promise<MeditationRow[]> {
+  const { data, error } = await ctx.db
+    .from("meditations")
+    .select("*")
+    .eq("user_id", ctx.userId)
+    .is("deleted_at", null)
+    .gte("day", from)
+    .lte("day", to)
+    .order("updated_at", { ascending: false });
+  if (error?.code === "PGRST205" || error?.code === "42P01") {
+    throw new Error("Meditation ist noch nicht eingerichtet: supabase/migrations/0004_meditation.sql in Supabase ausführen.");
+  }
+  if (error) throw error;
+  const byDay = new Map<string, MeditationRow>();
+  for (const m of data as MeditationRow[]) if (!byDay.has(m.day)) byDay.set(m.day, m);
+  return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
+
+export async function setMeditation(ctx: Ctx, day: string, done: boolean, minutes?: number | null) {
+  if (done && day > todayIn()) throw new Error("Meditation kann erst an dem Tag selbst abgehakt werden.");
+  const [before] = await meditationsBetween(ctx, day, day);
+  const row: MeditationRow = before
+    ? { ...before, done, minutes: minutes === undefined ? before.minutes : minutes, updated_at: now() }
+    : { id: crypto.randomUUID(), user_id: ctx.userId, day, done, minutes: minutes ?? null, updated_at: now(), deleted_at: null };
+  const clean: Record<string, unknown> = { ...row };
+  delete clean.synced_at;
+  const { data, error } = await ctx.db.from("meditations").upsert(clean).select("*").single();
+  if (error) throw error;
+  await ctx.log("meditations", row.id, before ?? null, data, `Meditation ${day}: ${done ? "ja" : "nein"}`);
+  return { tag: day, meditiert: done, minuten: row.minutes };
 }
 
 // ---------------------------------------------------------------------------

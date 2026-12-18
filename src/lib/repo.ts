@@ -1,4 +1,5 @@
-import { db, newId, nowIso, type Exercise, type Note, type Task, type TaskSize, type Topic, type Workout } from "./db";
+import { db, newId, nowIso, type Exercise, type Note, type Task, type TaskSize, type Meditation, type Topic, type Workout } from "./db";
+import { today } from "./dates";
 import { defaultExercises } from "./training";
 import { requestSync } from "./sync";
 
@@ -340,6 +341,10 @@ export async function updateWorkout(
   id: string,
   patch: Partial<Pick<Workout, "done" | "exercises" | "note">>,
 ) {
+  if (patch.done) {
+    const w = await db.workouts.get(id);
+    if (w && !canCheckOff(w.day)) throw new Error("Abhaken geht erst an dem Tag selbst.");
+  }
   await db.workouts.update(id, { ...patch, ...stamp() });
   requestSync();
 }
@@ -350,5 +355,47 @@ export async function setExercises(id: string, exercises: Exercise[]) {
 
 export async function removeWorkout(id: string) {
   await db.workouts.update(id, { deleted_at: nowIso(), ...stamp() });
+  requestSync();
+}
+
+/** Abhaken (trainiert/meditiert) ist erst ab dem Tag selbst möglich. */
+export function canCheckOff(day: string): boolean {
+  return day <= today();
+}
+
+// ---------------------------------------------------------------------------
+// Meditation (eins pro Tag)
+// ---------------------------------------------------------------------------
+
+export async function meditationForDay(day: string): Promise<Meditation | null> {
+  const rows = (await db.meditations.where({ user_id: uid(), day }).toArray()).filter((m) => !m.deleted_at);
+  rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  return rows[0] ?? null;
+}
+
+export async function meditationsBetween(from: string, to: string): Promise<Map<string, Meditation>> {
+  const rows = await db.meditations
+    .where("[user_id+day]")
+    .between([uid(), from], [uid(), to], true, true)
+    .toArray();
+  const byDay = new Map<string, Meditation>();
+  for (const m of rows) {
+    if (m.deleted_at) continue;
+    const prev = byDay.get(m.day);
+    if (!prev || m.updated_at > prev.updated_at) byDay.set(m.day, m);
+  }
+  return byDay;
+}
+
+/** Meditation für einen Tag setzen (done nur bis heute). minutes werden zu bisherigen Minuten addiert, wenn add = true. */
+export async function setMeditation(day: string, done: boolean, minutes?: number | null, add = false) {
+  if (done && !canCheckOff(day)) throw new Error("Abhaken geht erst an dem Tag selbst.");
+  const existing = await meditationForDay(day);
+  const nextMinutes =
+    minutes === undefined ? (existing?.minutes ?? null) : add && minutes ? (existing?.minutes ?? 0) + minutes : minutes;
+  const row: Meditation = existing
+    ? { ...existing, done, minutes: nextMinutes, ...stamp() }
+    : { id: newId(), user_id: uid(), day, done, minutes: nextMinutes, deleted_at: null, ...stamp() };
+  await db.meditations.put(row);
   requestSync();
 }

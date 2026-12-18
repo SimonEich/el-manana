@@ -4,7 +4,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useState } from "react";
 import type { Exercise, Workout } from "@/lib/db";
 import { formatDayLong } from "@/lib/dates";
-import { chooseWorkout, removeWorkout, setExercises, updateWorkout, workoutForDay } from "@/lib/repo";
+import { canCheckOff, chooseWorkout, removeWorkout, setExercises, updateWorkout, workoutForDay } from "@/lib/repo";
 import { TRAINING_KINDS, trainingKind, unitLabel } from "@/lib/training";
 
 /** Button auf der Tagesseite: leer = Training wählen, sonst Emoji; grün, wenn erledigt. */
@@ -173,14 +173,18 @@ function WorkoutDetail({ workout, onChange, onRemoved }: { workout: Workout; onC
             Training wechseln
           </button>
         </div>
-        <label className="flex cursor-pointer flex-col items-center gap-1 text-xs text-neutral-500">
+        <label
+          className="flex cursor-pointer flex-col items-center gap-1 text-xs text-neutral-500"
+          title={canCheckOff(workout.day) ? undefined : "Abhaken geht erst an dem Tag selbst."}
+        >
           <input
             type="checkbox"
             checked={workout.done}
+            disabled={!canCheckOff(workout.day)}
             onChange={(e) => void updateWorkout(workout.id, { done: e.target.checked })}
-            className="h-8 w-8 cursor-pointer accent-green-600"
+            className="h-8 w-8 cursor-pointer accent-green-600 disabled:cursor-not-allowed disabled:opacity-40"
           />
-          {workout.done ? "Erledigt" : "Gemacht?"}
+          {workout.done ? "Erledigt" : canCheckOff(workout.day) ? "Gemacht?" : "Geplant"}
         </label>
       </section>
 

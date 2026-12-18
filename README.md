@@ -53,7 +53,16 @@ Notizen durchsuchen/anlegen, letzte KI-Änderung rückgängig machen (`src/lib/m
 3. In der Detailansicht Übungen abhaken: „Gemacht?“ setzen, Wiederholungen/Minuten freiwillig eintragen.
    Der Button zeigt das Emoji der Art und wird grün, wenn das Training erledigt ist.
 
-Über den Connector: `list_trainings`, `set_training`, `delete_training` (z. B. „Trag mir Mo/Mi/Fr Rücken, Brust, Beine ein“).
+Abhaken geht nur bis heute; für kommende Tage lässt sich ein Training nur planen.
+
+## Meditation
+1. In Supabase `supabase/migrations/0004_meditation.sql` im SQL Editor ausführen.
+2. Auf der Tagesseite auf 🪷 tippen: Minuten wählen, Start. Am Ende ertönt ein Gong und der Tag wird als meditiert abgehakt.
+   Mit einer anderen App meditiert? Einfach den Haken setzen.
+
+Die Wochenansicht zeigt pro Tag Training (geplant / trainiert / ausgelassen) und Meditation.
+
+Über den Connector: `list_trainings`, `set_training`, `delete_training`, `list_meditations`, `set_meditation` (z. B. „Trag mir Mo/Mi/Fr Rücken, Brust, Beine ein“).
 
 ## Aufbau
 - `src/lib/db.ts` – lokale Datenbank (IndexedDB über Dexie); die UI liest und schreibt nur hier
