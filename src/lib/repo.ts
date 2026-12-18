@@ -353,6 +353,17 @@ export async function setExercises(id: string, exercises: Exercise[]) {
   await updateWorkout(id, { exercises });
 }
 
+/** Übung von Position `from` nach `to` verschieben (liest den aktuellen Stand, damit nichts verloren geht). */
+export async function moveExercise(id: string, from: number, to: number) {
+  const w = await db.workouts.get(id);
+  if (!w || from === to) return;
+  const list = [...(w.exercises ?? [])];
+  const [item] = list.splice(from, 1);
+  if (!item) return;
+  list.splice(Math.max(0, Math.min(to, list.length)), 0, item);
+  await updateWorkout(id, { exercises: list });
+}
+
 export async function removeWorkout(id: string) {
   await db.workouts.update(id, { deleted_at: nowIso(), ...stamp() });
   requestSync();

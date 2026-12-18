@@ -61,6 +61,8 @@ Abhaken geht nur bis heute; für kommende Tage lässt sich ein Training nur plan
    Mit einer anderen App meditiert? Einfach den Haken setzen.
 
 Die Wochenansicht zeigt pro Tag Training (geplant / trainiert / ausgelassen) und Meditation.
+Im Reiter **Woche** schaltest du oben zwischen **Woche / Monat / Jahr** um (Monatskalender, Jahresübersicht).
+Übungen lassen sich am Griff ⋮⋮ per Drag & Drop umsortieren.
 
 Über den Connector: `list_trainings`, `set_training`, `delete_training`, `list_meditations`, `set_meditation` (z. B. „Trag mir Mo/Mi/Fr Rücken, Brust, Beine ein“).
 

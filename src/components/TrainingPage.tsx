@@ -1,10 +1,10 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { useState } from "react";
+import { useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import type { Exercise, Workout } from "@/lib/db";
 import { formatDayLong } from "@/lib/dates";
-import { canCheckOff, chooseWorkout, removeWorkout, setExercises, updateWorkout, workoutForDay } from "@/lib/repo";
+import { canCheckOff, chooseWorkout, moveExercise, removeWorkout, setExercises, updateWorkout, workoutForDay } from "@/lib/repo";
 import { TRAINING_KINDS, trainingKind, unitLabel } from "@/lib/training";
 
 /** Button auf der Tagesseite: leer = Training wählen, sonst Emoji; grün, wenn erledigt. */
@@ -192,17 +192,23 @@ function WorkoutDetail({ workout, onChange, onRemoved }: { workout: Workout; onC
       {workout.kind !== "ruhetag" && (
         <section>
           <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-neutral-500">Übungen</h2>
-          <p className="mb-3 text-xs text-neutral-500">Wiederholungen oder Minuten eintragen ist freiwillig.</p>
-          <ul className="flex flex-col gap-2">
-            {exercises.map((ex, i) => (
+          <p className="mb-3 text-xs text-neutral-500">
+            Wiederholungen oder Minuten eintragen ist freiwillig. Reihenfolge am Griff ⋮⋮ verschieben.
+          </p>
+          <SortableExercises
+            exercises={exercises}
+            onMove={(from, to) => moveExercise(workout.id, from, to)}
+            renderRow={(ex, i, drag) => (
               <ExerciseRow
-                key={`${workout.id}-${i}-${ex.name}`}
+                // Stabiler Schlüssel (Name + Vorkommen): Zeile bleibt beim Speichern und Verschieben dieselbe
+                key={`${workout.id}-${ex.name}-${exercises.slice(0, i).filter((e) => e.name === ex.name).length}`}
                 exercise={ex}
+                drag={drag}
                 onSave={(next) => saveExercise(i, next)}
                 onRemove={() => setExercises(workout.id, exercises.filter((_, j) => j !== i))}
               />
-            ))}
-          </ul>
+            )}
+          />
           <AddExercise onAdd={(name) => setExercises(workout.id, [...exercises, { name, unit: "reps", value: null }])} />
         </section>
       )}
@@ -228,12 +234,101 @@ function WorkoutDetail({ workout, onChange, onRemoved }: { workout: Workout; onC
   );
 }
 
+interface DragProps {
+  style: CSSProperties;
+  dragging: boolean;
+  handle: {
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => void;
+    onPointerMove: (e: ReactPointerEvent<HTMLElement>) => void;
+    onPointerUp: (e: ReactPointerEvent<HTMLElement>) => void;
+    onPointerCancel: (e: ReactPointerEvent<HTMLElement>) => void;
+  };
+}
+
+/**
+ * Liste mit Drag & Drop über Pointer-Events (Maus und Touch).
+ * Die gezogene Zeile folgt dem Finger, die anderen rücken nach; beim Loslassen wird gespeichert.
+ */
+function SortableExercises({
+  exercises,
+  onMove,
+  renderRow,
+}: {
+  exercises: Exercise[];
+  onMove: (from: number, to: number) => void;
+  renderRow: (ex: Exercise, index: number, drag: DragProps) => React.ReactNode;
+}) {
+  const [drag, setDrag] = useState<{ index: number; startY: number; dy: number; mids: number[]; step: number } | null>(null);
+
+  // Zielposition: wie viele Zeilenmitten liegen über der Mitte der gezogenen Zeile
+  const target = (() => {
+    if (!drag) return -1;
+    const center = drag.mids[drag.index] + drag.dy;
+    let t = 0;
+    drag.mids.forEach((mid, i) => {
+      if (i !== drag.index && mid < center) t++;
+    });
+    return t;
+  })();
+
+  function start(index: number, e: ReactPointerEvent<HTMLElement>) {
+    if (e.button !== 0) return;
+    const list = e.currentTarget.closest("ul");
+    if (!list) return;
+    const rects = [...list.children].map((el) => el.getBoundingClientRect());
+    if (rects.length !== exercises.length) return;
+    const mids = rects.map((r) => r.top + r.height / 2);
+    const step = rects.length > 1 ? rects[1].top - rects[0].top : rects[0].height + 8;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    (document.activeElement as HTMLElement | null)?.blur?.(); // offene Eingabe vorher speichern
+    setDrag({ index, startY: e.clientY, dy: 0, mids, step });
+  }
+
+  function move(e: ReactPointerEvent<HTMLElement>) {
+    if (!drag) return;
+    setDrag({ ...drag, dy: e.clientY - drag.startY });
+  }
+
+  function end() {
+    if (!drag) return;
+    const from = drag.index;
+    const to = target;
+    setDrag(null);
+    if (to >= 0 && to !== from) onMove(from, to);
+  }
+
+  return (
+    <ul className="flex flex-col gap-2">
+      {exercises.map((ex, i) => {
+        let shift = 0;
+        if (drag && i !== drag.index) {
+          if (drag.index < i && i <= target) shift = -drag.step;
+          if (target <= i && i < drag.index) shift = drag.step;
+        }
+        const dragging = drag?.index === i;
+        return renderRow(ex, i, {
+          dragging,
+          style: {
+            transform: dragging ? `translateY(${drag!.dy}px)` : shift ? `translateY(${shift}px)` : undefined,
+            transition: dragging ? "none" : "transform 150ms ease",
+            position: "relative",
+            zIndex: dragging ? 10 : undefined,
+          },
+          handle: { onPointerDown: (e) => start(i, e), onPointerMove: move, onPointerUp: end, onPointerCancel: () => setDrag(null) },
+        });
+      })}
+    </ul>
+  );
+}
+
 function ExerciseRow({
   exercise,
+  drag,
   onSave,
   onRemove,
 }: {
   exercise: Exercise;
+  drag: DragProps;
   onSave: (next: Exercise) => void;
   onRemove: () => void;
 }) {
@@ -248,7 +343,23 @@ function ExerciseRow({
   }
 
   return (
-    <li className="flex items-center gap-2 rounded-xl border border-neutral-200 px-3 py-2 dark:border-neutral-800">
+    <li
+      style={drag.style}
+      className={`flex items-center gap-2 rounded-xl border px-2 py-2 ${
+        drag.dragging
+          ? "border-orange-500 bg-white shadow-lg dark:bg-neutral-900"
+          : "border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
+      }`}
+    >
+      <button
+        type="button"
+        {...drag.handle}
+        aria-label={`${exercise.name} verschieben`}
+        title="Ziehen zum Verschieben"
+        className="cursor-grab touch-none select-none px-1 text-lg leading-none text-neutral-400 hover:text-neutral-700 active:cursor-grabbing dark:hover:text-neutral-200"
+      >
+        ⋮⋮
+      </button>
       <span className="min-w-0 flex-1 text-sm">{exercise.name}</span>
       <input
         type="text"

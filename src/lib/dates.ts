@@ -66,3 +66,37 @@ export function formatRange(from: string, to: string): string {
   const t = parseDay(to).toLocaleDateString("de-CH", { day: "numeric", month: "short", year: "numeric" });
   return `${f} – ${t}`;
 }
+
+/** Erster Tag des Monats von `day`. */
+export function monthStart(day: string): string {
+  return `${day.slice(0, 7)}-01`;
+}
+
+/** Letzter Tag des Monats von `day`. */
+export function monthEnd(day: string): string {
+  const d = parseDay(monthStart(day));
+  return toDayString(new Date(d.getFullYear(), d.getMonth() + 1, 0));
+}
+
+/** Gleicher Tag (bzw. Monatsende) n Monate später/früher. */
+export function addMonths(day: string, n: number): string {
+  const d = parseDay(day);
+  const target = new Date(d.getFullYear(), d.getMonth() + n, 1);
+  const last = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+  return toDayString(new Date(target.getFullYear(), target.getMonth(), Math.min(d.getDate(), last)));
+}
+
+/** Kalenderraster des Monats: ganze Wochen Mo–So, Tage außerhalb des Monats inklusive. */
+export function monthGrid(day: string): string[][] {
+  const first = monthStart(day);
+  const last = monthEnd(day);
+  const weeks: string[][] = [];
+  for (let start = weekStart(first); start <= last; start = addDays(start, 7)) {
+    weeks.push(Array.from({ length: 7 }, (_, i) => addDays(start, i)));
+  }
+  return weeks;
+}
+
+export function formatMonth(day: string, withYear = true): string {
+  return parseDay(day).toLocaleDateString("de-CH", withYear ? { month: "long", year: "numeric" } : { month: "long" });
+}

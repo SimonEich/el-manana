@@ -14,7 +14,7 @@ import NotesView from "./NotesView";
 import MeditationPage from "./MeditationPage";
 import TrainingPage from "./TrainingPage";
 import PasswordDialog from "./PasswordDialog";
-import WeekView from "./WeekView";
+import OverviewView from "./OverviewView";
 
 type Tab = "day" | "week" | "notes" | "backlog";
 
@@ -169,7 +169,7 @@ export default function App() {
               onOpenMeditation={() => openSubPage("meditation", day)}
             />
           )}
-          {tab === "week" && <WeekView day={day} onDayChange={setDay} onOpenDay={openDay} />}
+          {tab === "week" && <OverviewView day={day} onDayChange={setDay} onOpenDay={openDay} />}
           {tab === "notes" && <NotesView onOpenDay={openDay} />}
           {tab === "backlog" && <BacklogView />}
         </>
