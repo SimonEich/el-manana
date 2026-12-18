@@ -1,5 +1,5 @@
-import { db, newId, nowIso, type Exercise, type Note, type Task, type TaskSize, type Meditation, type Topic, type Workout } from "./db";
-import { today } from "./dates";
+import { db, newId, nowIso, type Exercise, type Note, type Task, type TaskSize, type Location, type Meditation, type Topic, type Workout } from "./db";
+import { addDays, today } from "./dates";
 import { defaultExercises } from "./training";
 import { requestSync } from "./sync";
 
@@ -409,4 +409,63 @@ export async function setMeditation(day: string, done: boolean, minutes?: number
     : { id: newId(), user_id: uid(), day, done, minutes: nextMinutes, deleted_at: null, ...stamp() };
   await db.meditations.put(row);
   requestSync();
+}
+
+// ---------------------------------------------------------------------------
+// Aufenthaltsland (eins pro Tag)
+// ---------------------------------------------------------------------------
+
+export async function locationsBetween(from: string, to: string): Promise<Map<string, Location>> {
+  const rows = await db.locations
+    .where("[user_id+day]")
+    .between([uid(), from], [uid(), to], true, true)
+    .toArray();
+  const byDay = new Map<string, Location>();
+  for (const l of rows) {
+    if (l.deleted_at) continue;
+    const prev = byDay.get(l.day);
+    if (!prev || l.updated_at > prev.updated_at) byDay.set(l.day, l);
+  }
+  return byDay;
+}
+
+export async function locationForDay(day: string): Promise<Location | null> {
+  return (await locationsBetween(day, day)).get(day) ?? null;
+}
+
+const MAX_RANGE_DAYS = 400;
+
+/** Land für alle Tage von `from` bis `to` setzen; country = null entfernt den Eintrag. Rückgabe: Anzahl Tage. */
+export async function setLocationRange(from: string, to: string, country: string | null): Promise<number> {
+  if (to < from) [from, to] = [to, from];
+  const existing = await locationsBetween(from, to);
+  const user = uid();
+  let count = 0;
+  await db.transaction("rw", db.locations, async () => {
+    for (let d = from; d <= to && count < MAX_RANGE_DAYS; d = addDays(d, 1), count++) {
+      const row = existing.get(d);
+      if (country === null) {
+        if (row) await db.locations.update(row.id, { deleted_at: nowIso(), ...stamp() });
+      } else if (row) {
+        if (row.country !== country) await db.locations.update(row.id, { country, ...stamp() });
+      } else {
+        await db.locations.add({ id: newId(), user_id: user, day: d, country, deleted_at: null, ...stamp() });
+      }
+    }
+  });
+  requestSync();
+  return count;
+}
+
+/** Zuletzt benutzte Länder (für die Auswahl ganz oben). */
+export async function recentCountries(limit = 6): Promise<string[]> {
+  const rows = await db.locations.where("user_id").equals(uid()).toArray();
+  rows.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const seen: string[] = [];
+  for (const r of rows) {
+    if (r.deleted_at || seen.includes(r.country)) continue;
+    seen.push(r.country);
+    if (seen.length >= limit) break;
+  }
+  return seen;
 }

@@ -2,10 +2,12 @@
 
 import { useLiveQuery } from "dexie-react-hooks";
 import { useState } from "react";
-import type { Meditation, Task, Workout } from "@/lib/db";
-import { addMonths, formatMonth, monthEnd, monthGrid, monthStart, today } from "@/lib/dates";
-import { meditationsBetween, tasksInRange, workoutsBetween } from "@/lib/repo";
+import type { Location, Meditation, Task, Workout } from "@/lib/db";
+import { addMonths, formatMonth, monthEnd, monthGrid, monthStart, parseDay, today, weekDays } from "@/lib/dates";
+import { countryName, flag } from "@/lib/countries";
+import { locationsBetween, meditationsBetween, tasksInRange, workoutsBetween } from "@/lib/repo";
 import { trainingKind } from "@/lib/training";
+import CountryDialog from "./CountryDialog";
 import WeekView from "./WeekView";
 
 type Mode = "week" | "month" | "year";
@@ -25,14 +27,26 @@ export default function OverviewView({
     const saved = localStorage.getItem(MODE_KEY);
     return saved === "month" || saved === "year" ? saved : "week";
   });
+  const [countryRange, setCountryRange] = useState<{ from: string; to: string } | null>(null);
   const setMode = (m: Mode) => {
     setModeState(m);
     localStorage.setItem(MODE_KEY, m);
   };
 
+  function openCountry() {
+    if (mode === "week") {
+      const days = weekDays(day);
+      setCountryRange({ from: days[0], to: days[6] });
+    } else if (mode === "month") {
+      setCountryRange({ from: monthStart(day), to: monthEnd(day) });
+    } else {
+      setCountryRange({ from: today(), to: today() });
+    }
+  }
+
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex justify-center">
+      <div className="flex items-center justify-center gap-2">
         <div className="inline-flex rounded-lg border border-neutral-200 p-0.5 text-sm dark:border-neutral-800" role="tablist">
           {(
             [
@@ -57,7 +71,17 @@ export default function OverviewView({
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          onClick={openCountry}
+          title="Land für einen Zeitraum eintragen"
+          aria-label="Land für einen Zeitraum eintragen"
+          className="flex h-8 w-8 items-center justify-center rounded-lg border border-neutral-200 text-base hover:border-orange-500 dark:border-neutral-800"
+        >
+          🌍
+        </button>
       </div>
+      {countryRange && <CountryDialog from={countryRange.from} to={countryRange.to} onClose={() => setCountryRange(null)} />}
 
       {mode === "week" && <WeekView day={day} onDayChange={onDayChange} onOpenDay={onOpenDay} />}
       {mode === "month" && <MonthView day={day} onDayChange={onDayChange} onOpenDay={onOpenDay} />}
@@ -83,6 +107,7 @@ interface RangeData {
   tasks: Task[];
   workouts: Map<string, Workout>;
   meditations: Map<string, Meditation>;
+  locations: Map<string, Location>;
 }
 
 function useRange(from: string, to: string): RangeData | undefined {
@@ -91,6 +116,7 @@ function useRange(from: string, to: string): RangeData | undefined {
       tasks: await tasksInRange(from, to),
       workouts: await workoutsBetween(from, to),
       meditations: await meditationsBetween(from, to),
+      locations: await locationsBetween(from, to),
     }),
     [from, to],
   );
@@ -209,8 +235,10 @@ function MonthView({
               const tasks = (data?.tasks ?? []).filter((x) => x.day === d);
               const workout = data?.workouts.get(d);
               const meditated = Boolean(data?.meditations.get(d)?.done);
+              const country = data?.locations.get(d)?.country;
               return (
                 <DayCell
+                  country={country}
                   key={d}
                   day={d}
                   isToday={d === t}
@@ -236,8 +264,10 @@ function DayCell({
   tasks,
   workout,
   meditated,
+  country,
   onOpen,
 }: {
+  country?: string;
   day: string;
   isToday: boolean;
   past: boolean;
@@ -254,6 +284,7 @@ function DayCell({
     tasks.length ? `${done} von ${tasks.length} Aufgaben erledigt` : null,
     training ? `${training.label} ${trainingState === "done" ? "trainiert" : trainingState === "missed" ? "nicht gemacht" : "geplant"}` : null,
     meditated ? "meditiert" : null,
+    country ? countryName(country) : null,
   ]
     .filter(Boolean)
     .join(", ");
@@ -268,8 +299,9 @@ function DayCell({
         isToday ? "border-orange-500 ring-1 ring-orange-500/50" : "border-black/10 dark:border-white/10"
       } bg-white dark:bg-neutral-900`}
     >
-      <span className={`self-start leading-none ${isToday ? "font-semibold text-orange-600" : "text-neutral-500"}`}>
-        {Number(day.slice(8))}
+      <span className="flex w-full items-start justify-between leading-none">
+        <span className={isToday ? "font-semibold text-orange-600" : "text-neutral-500"}>{Number(day.slice(8))}</span>
+        {country && <span className="text-sm leading-none">{flag(country)}</span>}
       </span>
       <span className="text-base leading-none">
         {training && (
@@ -347,6 +379,7 @@ function YearView({
         todayLabel="Dieses Jahr"
       />
       <Stats s={summarize(data)} />
+      <CountryYearBar year={year} locations={data ? [...data.locations.values()] : []} />
 
       <section className="grid grid-cols-2 gap-2 sm:grid-cols-3">
         {months.map((m) => {
@@ -357,11 +390,13 @@ function YearView({
               tasks: data.tasks.filter((x) => inRange(x.day)),
               workouts: new Map([...data.workouts].filter(([d]) => inRange(d))),
               meditations: new Map([...data.meditations].filter(([d]) => inRange(d))),
+              locations: new Map(),
             },
           );
+          const monthCountries = topCountries(data ? [...data.locations.values()].filter((l) => inRange(l.day)) : [], 3);
           const current = t >= m && t <= end;
           const future = m > t;
-          const empty = s.tasksTotal + s.trainingsTotal + s.meditated === 0;
+          const empty = s.tasksTotal + s.trainingsTotal + s.meditated === 0 && monthCountries.length === 0;
           return (
             <button
               key={m}
@@ -371,7 +406,14 @@ function YearView({
                 current ? "border-orange-500 ring-1 ring-orange-500/50" : "border-black/10 dark:border-white/10"
               } ${future && empty ? "opacity-50" : ""} bg-white dark:bg-neutral-900`}
             >
-              <span className={`text-sm font-semibold capitalize ${current ? "text-orange-600" : ""}`}>{formatMonth(m, false)}</span>
+              <span className="flex items-center justify-between gap-1">
+                <span className={`text-sm font-semibold capitalize ${current ? "text-orange-600" : ""}`}>{formatMonth(m, false)}</span>
+                {monthCountries.length > 0 && (
+                  <span title={monthCountries.map((c) => `${countryName(c.code)}: ${c.days} Tage`).join(", ")}>
+                    {monthCountries.map((c) => flag(c.code)).join("")}
+                  </span>
+                )}
+              </span>
               {empty ? (
                 <span className="text-xs text-neutral-400">–</span>
               ) : (
@@ -389,5 +431,105 @@ function YearView({
         })}
       </section>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Länder im Jahr (segmentierter Balken = immer 1 ganzes Jahr)
+// ---------------------------------------------------------------------------
+
+function topCountries(locations: Location[], limit: number) {
+  const counts = new Map<string, number>();
+  for (const l of locations) counts.set(l.country, (counts.get(l.country) ?? 0) + 1);
+  return [...counts.entries()]
+    .map(([code, days]) => ({ code, days }))
+    .sort((a, b) => b.days - a.days || a.code.localeCompare(b.code))
+    .slice(0, limit);
+}
+
+// Kategorische Farben (validierte Reihenfolge, hell/dunkel); „Andere“ neutral.
+const SLOT_CLASSES = [
+  "bg-[#257de0] dark:bg-[#338ced]",
+  "bg-[#f47230] dark:bg-[#e76624]",
+  "bg-[#00b894] dark:bg-[#00a888]",
+  "bg-[#f2a600] dark:bg-[#d28e05]",
+  "bg-[#ee7fac] dark:bg-[#e24d8b]",
+];
+const OTHER_CLASS = "bg-neutral-400 dark:bg-neutral-500";
+const MAX_SEGMENTS = 5;
+
+function CountryYearBar({ year, locations }: { year: string; locations: Location[] }) {
+  const yearDays = Math.round((parseDay(`${Number(year) + 1}-01-01`).getTime() - parseDay(`${year}-01-01`).getTime()) / 86_400_000);
+  const all = topCountries(locations, Infinity);
+  const shown = all.slice(0, all.length > MAX_SEGMENTS + 1 ? MAX_SEGMENTS : MAX_SEGMENTS + 1);
+  const otherDays = all.slice(shown.length).reduce((sum, c) => sum + c.days, 0);
+  const planned = all.reduce((sum, c) => sum + c.days, 0);
+  const empty = yearDays - planned;
+
+  const parts = [
+    ...shown.map((c, i) => ({
+      key: c.code,
+      label: countryName(c.code),
+      flag: flag(c.code),
+      days: c.days,
+      cls: SLOT_CLASSES[i] ?? OTHER_CLASS,
+    })),
+    ...(otherDays > 0 ? [{ key: "other", label: "Andere Länder", flag: "🌐", days: otherDays, cls: OTHER_CLASS }] : []),
+  ];
+  const pct = (days: number) => `${Math.round((days / yearDays) * 100)} %`;
+  const summary = [
+    ...parts.map((p) => `${p.label} ${p.days} Tage`),
+    empty > 0 ? `nicht eingetragen ${empty} Tage` : null,
+  ]
+    .filter(Boolean)
+    .join(", ");
+
+  return (
+    <section className="rounded-xl border border-black/10 bg-white p-4 dark:border-white/10 dark:bg-neutral-900">
+      <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-neutral-500">Länder {year}</h2>
+      {/* Der Balken ist immer das ganze Jahr; nicht eingetragene Tage bleiben leer. */}
+      <div
+        role="img"
+        aria-label={`Aufenthalt ${year}: ${summary || "noch nichts eingetragen"}`}
+        className="flex h-7 w-full gap-0.5 rounded-md bg-neutral-100 dark:bg-neutral-800"
+      >
+        {parts.map((p) => (
+          <div
+            key={p.key}
+            title={`${p.label}: ${p.days} Tage (${pct(p.days)})`}
+            style={{ width: `${(p.days / yearDays) * 100}%` }}
+            className={`flex min-w-[3px] items-center overflow-hidden rounded px-1 text-sm ${p.cls}`}
+          >
+            {p.days / yearDays >= 0.04 && <span aria-hidden>{p.flag}</span>}
+          </div>
+        ))}
+      </div>
+      {parts.length === 0 ? (
+        <p className="mt-3 text-sm text-neutral-500">
+          Noch keine Länder eingetragen. Tippe oben auf 🌍 oder auf der Tagesseite auf „Land?“.
+        </p>
+      ) : (
+        <ul className="mt-3 flex flex-col gap-1.5 text-sm">
+          {parts.map((p) => (
+            <li key={p.key} className="flex items-center gap-2">
+              <span className={`h-3 w-3 shrink-0 rounded-sm ${p.cls}`} aria-hidden />
+              <span aria-hidden>{p.flag}</span>
+              <span className="flex-1">{p.label}</span>
+              <span className="tabular-nums text-neutral-600 dark:text-neutral-300">{p.days} Tage</span>
+              <span className="w-12 text-right tabular-nums text-neutral-500">{pct(p.days)}</span>
+            </li>
+          ))}
+          {empty > 0 && (
+            <li className="flex items-center gap-2 text-neutral-500">
+              <span className="h-3 w-3 shrink-0 rounded-sm border border-neutral-300 bg-neutral-100 dark:border-neutral-700 dark:bg-neutral-800" aria-hidden />
+              <span aria-hidden>·</span>
+              <span className="flex-1">Nicht eingetragen</span>
+              <span className="tabular-nums">{empty} Tage</span>
+              <span className="w-12 text-right tabular-nums">{pct(empty)}</span>
+            </li>
+          )}
+        </ul>
+      )}
+    </section>
   );
 }

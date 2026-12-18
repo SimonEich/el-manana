@@ -78,3 +78,12 @@ Im Reiter **Woche** schaltest du oben zwischen **Woche / Monat / Jahr** um (Mona
 - `src/lib/training.ts` – Trainingsarten mit Emoji und Standard-Übungen
 - `src/components/` – Oberfläche (Tag, Backlog, Aufgaben, Notizen)
 # El-Ma-ana
+
+## Länder
+
+Einmalig `supabase/migrations/0005_locations.sql` im Supabase-SQL-Editor ausführen.
+
+- Tagesseite: unter dem Datum auf **🌍 Land?** tippen und ein Land wählen.
+- Längere Aufenthalte: im Reiter Woche auf **🌍** tippen. Der Zeitraum ist mit der angezeigten Woche oder dem Monat vorbelegt und frei änderbar (max. 400 Tage).
+- Flaggen erscheinen in Woche, Monat und Jahr. Die Jahresansicht zeigt einen Balken über das ganze Jahr: Tage pro Land, nicht eingetragene Tage bleiben leer.
+- Connector: `list_locations`, `set_location`.

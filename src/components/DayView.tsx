@@ -6,6 +6,7 @@ import { addDays, formatDayLong, isoWeek, isWeekend, today } from "@/lib/dates";
 import { addNote, addTask, MAX_TASKS_PER_DAY, notesForDay, tasksForDay } from "@/lib/repo";
 import NoteCard from "./NoteCard";
 import TaskRow from "./TaskRow";
+import CountryDialog, { LocationChip } from "./CountryDialog";
 import { MeditationButton } from "./MeditationPage";
 import { TrainingButton } from "./TrainingPage";
 
@@ -23,6 +24,7 @@ export default function DayView({
   const tasks = useLiveQuery(() => tasksForDay(day), [day]);
   const notes = useLiveQuery(() => notesForDay(day), [day]);
   const [message, setMessage] = useState<string | null>(null);
+  const [countryOpen, setCountryOpen] = useState(false);
 
   const weekend = isWeekend(day);
   const isToday = day === today();
@@ -48,6 +50,7 @@ export default function DayView({
           </label>
           <div className="mt-1 flex items-center justify-center gap-2 text-xs text-neutral-500">
             <span>KW {isoWeek(day)}</span>
+            <LocationChip day={day} onOpen={() => setCountryOpen(true)} />
             {weekend && (
               <span className="rounded-full bg-violet-100 px-2 py-0.5 font-medium text-violet-700 dark:bg-violet-900/40 dark:text-violet-300">
                 Wochenende
@@ -106,6 +109,7 @@ export default function DayView({
           {notes?.length === 0 && <p className="text-sm text-neutral-400">Noch keine Notizen für diesen Tag.</p>}
         </div>
       </section>
+      {countryOpen && <CountryDialog from={day} to={day} onClose={() => setCountryOpen(false)} />}
     </div>
   );
 }

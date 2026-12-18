@@ -78,6 +78,13 @@ export interface Meditation extends SyncFields {
   minutes: number | null;
 }
 
+/** Aufenthaltsland eines Tages. */
+export interface Location extends SyncFields {
+  day: string;
+  /** ISO-Ländercode, z. B. "CH" */
+  country: string;
+}
+
 /** Bilddaten lokal, damit Bilder offline angezeigt und später hochgeladen werden können. */
 export interface ImageBlob {
   id: string;
@@ -90,7 +97,7 @@ export interface Meta {
   value: string;
 }
 
-export const SYNC_TABLES = ["topics", "tasks", "notes", "note_images", "workouts", "meditations"] as const;
+export const SYNC_TABLES = ["topics", "tasks", "notes", "note_images", "workouts", "meditations", "locations"] as const;
 export type SyncTable = (typeof SYNC_TABLES)[number];
 
 export const db = new Dexie("el-manana") as Dexie & {
@@ -100,6 +107,7 @@ export const db = new Dexie("el-manana") as Dexie & {
   note_images: EntityTable<NoteImage, "id">;
   workouts: EntityTable<Workout, "id">;
   meditations: EntityTable<Meditation, "id">;
+  locations: EntityTable<Location, "id">;
   image_blobs: EntityTable<ImageBlob, "id">;
   meta: EntityTable<Meta, "key">;
 };
@@ -119,6 +127,10 @@ db.version(2).stores({
 
 db.version(3).stores({
   meditations: "id, user_id, day, [user_id+day], dirty",
+});
+
+db.version(4).stores({
+  locations: "id, user_id, day, [user_id+day], dirty",
 });
 
 export function nowIso(): string {

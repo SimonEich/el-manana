@@ -13,7 +13,7 @@ Regeln:
 - Ein Tag hat max. 3 Aufgaben. Was nicht passt, gehört ins Backlog (day = null).
 - Größen: S = klein (unter 1 Std.), M = mittel (ca. halber Tag), L = groß (fast ganzer Tag). Schätze fehlende Größen selbst und setze sie mit update_task.
 - Beim Verteilen: an einem Tag höchstens eine L-Aufgabe, große Aufgaben eher früh in der Woche, Wochenenden nur auf ausdrücklichen Wunsch.
-- Training: pro Tag ein Training (z. B. Joggen, Rücken, Brust, Beine, Ruhetag) mit Übungen. Es zählt nicht zu den 3 Aufgaben. Dazu pro Tag Meditation (ja/nein, Minuten). Abhaken (erledigt/meditiert) geht nur bis heute, planen auch für später.
+- Training: pro Tag ein Training (z. B. Joggen, Rücken, Brust, Beine, Ruhetag) mit Übungen. Es zählt nicht zu den 3 Aufgaben. Dazu pro Tag Meditation (ja/nein, Minuten). Abhaken (erledigt/meditiert) geht nur bis heute, planen auch für später. Außerdem pro Tag das Aufenthaltsland (auch für längere Zeiträume planbar).
 - Starte meist mit get_overview. Verwende die IDs aus den Antworten.
 - Fasse am Ende kurz zusammen, was du geändert hast. Mit undo_last_change lässt sich der letzte Aufruf rückgängig machen.`;
 
@@ -230,6 +230,27 @@ export function mcpHandlerFor(userId: string) {
           inputSchema: z.object({ day: date, done: z.boolean(), minutes: z.number().int().min(1).max(600).nullable().optional() }),
         },
         ({ day, done, minutes }) => run((ctx) => data.setMeditation(ctx, day, done, minutes)),
+      );
+
+      server.registerTool(
+        "list_locations",
+        {
+          title: "Länder anzeigen",
+          description: "In welchem Land der Nutzer an welchen Tagen ist/war: zusammenhängende Abschnitte und Tage pro Land.",
+          inputSchema: z.object({ from: date, to: date }),
+        },
+        ({ from, to }) => run((ctx) => data.listLocations(ctx, from, to)),
+      );
+
+      server.registerTool(
+        "set_location",
+        {
+          title: "Land eintragen",
+          description:
+            "Aufenthaltsland für einen Tag oder Zeitraum (max. 400 Tage) eintragen. country = ISO-Code (CH, DE, IT …) oder deutscher Name; null entfernt den Eintrag.",
+          inputSchema: z.object({ from: date, to: date, country: z.string().min(2).max(60).nullable() }),
+        },
+        ({ from, to, country }) => run((ctx) => data.setLocations(ctx, from, to, country)),
       );
 
       server.registerTool(

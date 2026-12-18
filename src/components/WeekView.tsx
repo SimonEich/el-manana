@@ -4,8 +4,9 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useState } from "react";
 import type { Task } from "@/lib/db";
 import { addDays, formatDayShort, formatRange, isoWeek, isWeekend, today, weekDays } from "@/lib/dates";
-import { moveTask, notesInRange, meditationsBetween, scheduleOnFirstFreeDay, tasksInRange, toggleTask, workoutsBetween } from "@/lib/repo";
+import { moveTask, notesInRange, locationsBetween, meditationsBetween, scheduleOnFirstFreeDay, tasksInRange, toggleTask, workoutsBetween } from "@/lib/repo";
 import { trainingKind } from "@/lib/training";
+import { countryName, flag } from "@/lib/countries";
 
 /**
  * Wochenübersicht (KW): Tage Mo–So mit ihren Aufgaben, Bilanz der Woche
@@ -27,6 +28,7 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
   const notes = useLiveQuery(() => notesInRange(from, to), [from, to]);
   const workouts = useLiveQuery(() => workoutsBetween(from, to), [from, to]);
   const meditations = useLiveQuery(() => meditationsBetween(from, to), [from, to]);
+  const locations = useLiveQuery(() => locationsBetween(from, to), [from, to]);
   const leftovers = useLiveQuery(
     async () => (await tasksInRange(prevFrom, prevTo)).filter((t) => t.status === "open"),
     [prevFrom, prevTo],
@@ -107,6 +109,11 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
                   {/* Klick wird von der ganzen Karte behandelt; der Button bleibt für die Tastatur. */}
                   <button type="button" className="text-sm font-semibold hover:underline">
                     {formatDayShort(d)}
+                    {locations?.get(d) && (
+                      <span className="ml-1.5" title={countryName(locations.get(d)!.country)}>
+                        {flag(locations.get(d)!.country)}
+                      </span>
+                    )}
                     {isToday && <span className="ml-2 text-xs font-medium text-orange-600">Heute</span>}
                   </button>
                   <span className="ml-auto flex items-center gap-1">

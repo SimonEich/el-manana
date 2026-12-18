@@ -15,10 +15,10 @@ const PULL_OVERLAP_MS = 5_000; // gegen Transaktionen, die verspätet committen
 const UNIQUE_VIOLATION = "23505";
 
 // Reihenfolge wegen Fremdschlüsseln: Themen vor Notizen vor Bildern.
-const PUSH_ORDER: SyncTable[] = ["topics", "notes", "note_images", "tasks", "workouts", "meditations"];
+const PUSH_ORDER: SyncTable[] = ["topics", "notes", "note_images", "tasks", "workouts", "meditations", "locations"];
 
 // Tabellen aus späteren Migrationen: fehlen sie auf dem Server noch, wird nur diese Tabelle übersprungen.
-const OPTIONAL_TABLES = new Set<SyncTable>(["workouts", "meditations"]);
+const OPTIONAL_TABLES = new Set<SyncTable>(["workouts", "meditations", "locations"]);
 const isMissingTable = (error: { code?: string } | null) => error?.code === "PGRST205" || error?.code === "42P01";
 
 export type SyncStatus = "idle" | "syncing" | "offline" | "error";

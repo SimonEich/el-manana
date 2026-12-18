@@ -2,6 +2,7 @@ import "server-only";
 import { addDays, isoWeek, isWeekend, weekDays } from "@/lib/dates";
 import { getAdmin } from "@/lib/server/admin";
 import { defaultExercises, findTrainingKind, trainingKind } from "@/lib/training";
+import { countryName, findCountry, flag } from "@/lib/countries";
 
 /**
  * Datenzugriff für die KI-Werkzeuge. Jede Funktion arbeitet für genau einen Nutzer
@@ -57,7 +58,7 @@ export class Ctx {
     return getAdmin();
   }
 
-  async log(entity: "tasks" | "notes" | "topics" | "workouts" | "meditations", entityId: string, before: unknown, after: unknown, summary: string) {
+  async log(entity: "tasks" | "notes" | "topics" | "workouts" | "meditations" | "locations", entityId: string, before: unknown, after: unknown, summary: string) {
     this.changes++;
     const { error } = await this.db.from("change_log").insert({
       user_id: this.userId,
@@ -146,6 +147,7 @@ export async function week(ctx: Ctx, day: string) {
   const tasks = await tasksBetween(ctx, days[0], days[6]);
   const trainings = await workoutsBetween(ctx, days[0], days[6]).catch(() => [] as WorkoutRow[]);
   const meditated = await meditationsBetween(ctx, days[0], days[6]).catch(() => [] as MeditationRow[]);
+  const places = await locationsBetween(ctx, days[0], days[6]).catch(() => [] as LocationRow[]);
   return {
     kw: isoWeek(day),
     von: days[0],
@@ -160,6 +162,10 @@ export async function week(ctx: Ctx, day: string) {
         training: (() => {
           const w = trainings.find((t) => t.day === d);
           return w ? workoutView(w) : null;
+        })(),
+        land: (() => {
+          const l = places.find((x) => x.day === d);
+          return l ? `${flag(l.country)} ${countryName(l.country)}` : null;
         })(),
         meditiert: (() => {
           const m = meditated.find((x) => x.day === d);
@@ -525,6 +531,105 @@ export async function setMeditation(ctx: Ctx, day: string, done: boolean, minute
   if (error) throw error;
   await ctx.log("meditations", row.id, before ?? null, data, `Meditation ${day}: ${done ? "ja" : "nein"}`);
   return { tag: day, meditiert: done, minuten: row.minutes };
+}
+
+// ---------------------------------------------------------------------------
+// Aufenthaltsland (eins pro Tag)
+// ---------------------------------------------------------------------------
+
+interface LocationRow {
+  id: string;
+  user_id: string;
+  day: string;
+  country: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export async function locationsBetween(ctx: Ctx, from: string, to: string): Promise<LocationRow[]> {
+  const { data, error } = await ctx.db
+    .from("locations")
+    .select("*")
+    .eq("user_id", ctx.userId)
+    .is("deleted_at", null)
+    .gte("day", from)
+    .lte("day", to)
+    .order("updated_at", { ascending: false })
+    .limit(5000);
+  if (error?.code === "PGRST205" || error?.code === "42P01") {
+    throw new Error("Länder sind noch nicht eingerichtet: supabase/migrations/0005_locations.sql in Supabase ausführen.");
+  }
+  if (error) throw error;
+  const byDay = new Map<string, LocationRow>();
+  for (const l of data as LocationRow[]) if (!byDay.has(l.day)) byDay.set(l.day, l);
+  return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
+
+export async function listLocations(ctx: Ctx, from: string, to: string) {
+  const rows = await locationsBetween(ctx, from, to);
+  const counts = new Map<string, number>();
+  for (const r of rows) counts.set(r.country, (counts.get(r.country) ?? 0) + 1);
+  // Zusammenhängende Abschnitte statt jeden Tag einzeln
+  const abschnitte: { von: string; bis: string; land: string }[] = [];
+  for (const r of rows) {
+    const last = abschnitte[abschnitte.length - 1];
+    if (last && last.land === r.country && addDays(last.bis, 1) === r.day) last.bis = r.day;
+    else abschnitte.push({ von: r.day, bis: r.day, land: r.country });
+  }
+  return {
+    abschnitte: abschnitte.map((a) => ({ ...a, land: `${flag(a.land)} ${countryName(a.land)}` })),
+    tage_pro_land: [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([c, n]) => ({ land: `${flag(c)} ${countryName(c)}`, tage: n })),
+  };
+}
+
+/** Land für einen Zeitraum setzen (country = null entfernt). */
+export async function setLocations(ctx: Ctx, from: string, to: string, country: string | null) {
+  if (to < from) throw new Error("bis liegt vor von");
+  let code: string | null = null;
+  if (country !== null) {
+    const found = findCountry(country);
+    if (!found) throw new Error(`Land „${country}“ nicht erkannt – ISO-Code (z. B. CH) oder deutschen Namen angeben.`);
+    code = found.code;
+  }
+  const existing = new Map((await locationsBetween(ctx, from, to)).map((r) => [r.day, r]));
+  const stamp = now();
+  const rows: LocationRow[] = [];
+  let n = 0;
+  for (let d = from; d <= to; d = addDays(d, 1)) {
+    if (++n > 400) throw new Error("Höchstens 400 Tage auf einmal.");
+    const before = existing.get(d);
+    if (code === null) {
+      if (before) rows.push({ ...before, deleted_at: stamp, updated_at: stamp });
+    } else if (!before || before.country !== code) {
+      rows.push(before ? { ...before, country: code, updated_at: stamp } : { id: crypto.randomUUID(), user_id: ctx.userId, day: d, country: code, updated_at: stamp, deleted_at: null });
+    }
+  }
+  if (rows.length) {
+    const clean = rows.map((r) => {
+      const c: Record<string, unknown> = { ...r };
+      delete c.synced_at;
+      return c;
+    });
+    const { error } = await ctx.db.from("locations").upsert(clean);
+    if (error) throw error;
+    // Ein Eintrag pro Tag im Änderungsprotokoll, in einem Aufruf (für „rückgängig“)
+    const { error: logError } = await ctx.db.from("change_log").insert(
+      rows.map((r) => ({
+        user_id: ctx.userId,
+        batch_id: ctx.batchId,
+        actor: "ai",
+        entity: "locations",
+        entity_id: r.id,
+        before: existing.get(r.day) ?? null,
+        after: r,
+        summary: `Land ${r.day}: ${code ? countryName(code) : "entfernt"}`,
+      })),
+    );
+    if (logError) throw logError;
+  }
+  return { von: from, bis: to, land: code ? `${flag(code)} ${countryName(code)}` : null, geaenderte_tage: rows.length };
 }
 
 // ---------------------------------------------------------------------------
