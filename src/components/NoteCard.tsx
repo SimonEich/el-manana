@@ -3,7 +3,7 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useRef, useState } from "react";
 import { db, type Note, type NoteImage } from "@/lib/db";
-import { addImage, allTopics, archiveNote, deleteImage, deleteNote, ensureTopic, updateNote } from "@/lib/repo";
+import { addImage, allProjects, allTopics, archiveNote, deleteImage, deleteNote, ensureTopic, setNoteProject, updateNote } from "@/lib/repo";
 import { loadImageBlob } from "@/lib/sync";
 
 const SAVE_DELAY_MS = 500;
@@ -83,6 +83,7 @@ export default function NoteCard({ note }: { note: Note }) {
             <option key={t.id} value={t.name} />
           ))}
         </datalist>
+        <ProjectSelect noteId={note.id} projectId={note.project_id ?? null} />
         <button
           type="button"
           onClick={() => {
@@ -156,5 +157,26 @@ export function ImageThumb({ image }: { image: NoteImage }) {
         ✕
       </button>
     </div>
+  );
+}
+
+/** Projekt einer Notiz wählen (kompakt, mit Emoji). */
+function ProjectSelect({ noteId, projectId }: { noteId: string; projectId: string | null }) {
+  const projects = useLiveQuery(() => allProjects(), []);
+  if (!projects || (projects.length === 0 && !projectId)) return null;
+  return (
+    <select
+      value={projectId ?? ""}
+      onChange={(e) => void setNoteProject(noteId, e.target.value || null)}
+      aria-label="Projekt"
+      className="max-w-36 rounded-md bg-neutral-100 px-1.5 py-1 text-xs text-neutral-700 focus:outline-none focus:ring-2 focus:ring-orange-500/40 dark:bg-neutral-800 dark:text-neutral-200"
+    >
+      <option value="">📁 Projekt …</option>
+      {projects.map((p) => (
+        <option key={p.id} value={p.id}>
+          {p.emoji} {p.name}
+        </option>
+      ))}
+    </select>
   );
 }

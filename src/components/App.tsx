@@ -16,8 +16,17 @@ import MeditationPage from "./MeditationPage";
 import TrainingPage from "./TrainingPage";
 import PasswordDialog from "./PasswordDialog";
 import OverviewView from "./OverviewView";
+import ProjectsView from "./ProjectsView";
 
-type Tab = "day" | "week" | "notes" | "backlog";
+type Tab = "day" | "week" | "projects" | "notes" | "backlog";
+
+const TABS: { key: Tab; label: string; emoji: string }[] = [
+  { key: "day", label: "Tag", emoji: "☀️" },
+  { key: "week", label: "Kalender", emoji: "📅" },
+  { key: "projects", label: "Projekte", emoji: "📁" },
+  { key: "notes", label: "Notizen", emoji: "📝" },
+  { key: "backlog", label: "Backlog", emoji: "📥" },
+];
 
 export default function App() {
   use(browser("Die App liest lokale Daten aus IndexedDB."));
@@ -149,18 +158,15 @@ export default function App() {
       ) : (
         <>
           <nav className="mb-6 flex gap-1 rounded-xl bg-neutral-200/60 p-1 text-sm dark:bg-neutral-800/60">
-            <TabButton active={tab === "day"} onClick={() => setTab("day")}>
-              Tag
-            </TabButton>
-            <TabButton active={tab === "week"} onClick={() => setTab("week")}>
-              Kalender
-            </TabButton>
-            <TabButton active={tab === "notes"} onClick={() => setTab("notes")}>
-              Notizen
-            </TabButton>
-            <TabButton active={tab === "backlog"} onClick={() => setTab("backlog")}>
-              Backlog
-            </TabButton>
+            {TABS.map((t) => (
+              <TabButton key={t.key} active={tab === t.key} onClick={() => setTab(t.key)} label={t.label}>
+                {/* Handy: nur Emoji, ab Tablet-Breite: Text */}
+                <span aria-hidden className="text-lg leading-none sm:hidden">
+                  {t.emoji}
+                </span>
+                <span className="hidden sm:inline">{t.label}</span>
+              </TabButton>
+            ))}
           </nav>
     
           {tab === "day" && (
@@ -172,6 +178,7 @@ export default function App() {
             />
           )}
           {tab === "week" && <OverviewView day={day} onDayChange={setDay} onOpenDay={openDay} />}
+          {tab === "projects" && <ProjectsView onOpenDay={openDay} />}
           {tab === "notes" && <NotesView onOpenDay={openDay} />}
           {tab === "backlog" && <BacklogView />}
         </>
@@ -186,11 +193,13 @@ function TabButton({
   active,
   disabled,
   onClick,
+  label,
   children,
 }: {
   active?: boolean;
   disabled?: boolean;
   onClick?: () => void;
+  label: string;
   children: React.ReactNode;
 }) {
   return (
@@ -198,7 +207,9 @@ function TabButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      title={disabled ? "Kommt in einer späteren Phase" : undefined}
+      aria-label={label}
+      aria-current={active ? "page" : undefined}
+      title={label}
       className={`flex-1 rounded-lg px-3 py-1.5 font-medium transition ${
         active
           ? "bg-white shadow-sm dark:bg-neutral-900"

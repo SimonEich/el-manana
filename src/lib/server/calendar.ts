@@ -38,7 +38,12 @@ async function fetchIcs(rawUrl: string): Promise<string> {
   const hit = cache.get(url);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.text;
   const res = await fetch(url, { signal: AbortSignal.timeout(10_000), cache: "no-store", redirect: "follow" });
-  if (!res.ok) throw new Error(`Kalender nicht erreichbar (HTTP ${res.status}).`);
+  if (!res.ok) {
+    if (res.status === 404 && /calendar\.google\.com\/calendar\/ical\/[^/]+\/public\//.test(url)) {
+      throw new Error("Das ist die öffentliche Google-Adresse, der Kalender ist aber nicht öffentlich. Bitte die „Privatadresse im iCal-Format“ verwenden.");
+    }
+    throw new Error(`Kalender nicht erreichbar (HTTP ${res.status}).`);
+  }
   const text = await res.text();
   if (text.length > MAX_BYTES) throw new Error("Kalender ist zu gross.");
   if (!text.includes("BEGIN:VCALENDAR")) throw new Error("Das ist kein ICS-Kalender.");

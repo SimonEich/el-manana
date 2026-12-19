@@ -31,6 +31,7 @@ export interface TaskRow {
   position: number;
   updated_at: string;
   deleted_at: string | null;
+  project_id?: string | null;
 }
 
 interface NoteRow {
@@ -60,7 +61,7 @@ export class Ctx {
     return getAdmin();
   }
 
-  async log(entity: "tasks" | "notes" | "topics" | "workouts" | "meditations" | "locations" | "user_settings", entityId: string, before: unknown, after: unknown, summary: string) {
+  async log(entity: "tasks" | "notes" | "topics" | "workouts" | "meditations" | "locations" | "user_settings" | "projects" | "project_items", entityId: string, before: unknown, after: unknown, summary: string) {
     this.changes++;
     const { error } = await this.db.from("change_log").insert({
       user_id: this.userId,
@@ -141,6 +142,7 @@ export function view(t: TaskRow) {
     tag: t.day,
     platz: t.slot,
     urspruenglich_geplant: t.origin_day && t.origin_day !== t.day ? t.origin_day : undefined,
+    projekt_id: t.project_id ?? undefined,
   };
 }
 
@@ -151,6 +153,7 @@ export async function week(ctx: Ctx, day: string) {
   const meditated = await meditationsBetween(ctx, days[0], days[6]).catch(() => [] as MeditationRow[]);
   const places = await locationsBetween(ctx, days[0], days[6]).catch(() => [] as LocationRow[]);
   const termine = await calendarByDay(ctx, days);
+  const projektTermine = await projectItemsBetween(ctx, days[0], days[6]).catch(() => [] as ProjectItemView[]);
   return {
     kw: isoWeek(day),
     von: days[0],
@@ -171,6 +174,10 @@ export async function week(ctx: Ctx, day: string) {
           return l ? `${flag(l.country)} ${countryName(l.country)}` : null;
         })(),
         termine: termine?.get(d) ?? undefined,
+        projekt_termine: (() => {
+          const list = projektTermine.filter((i) => i.tag === d);
+          return list.length ? list : undefined;
+        })(),
         meditiert: (() => {
           const m = meditated.find((x) => x.day === d);
           return m?.done ? (m.minutes ? `ja, ${m.minutes} Min.` : "ja") : false;
@@ -273,7 +280,8 @@ async function placeTask(ctx: Ctx, task: TaskRow, day: string | null): Promise<T
   throw new Error(`Der ${day} hat schon ${MAX_PER_DAY} Aufgaben.`);
 }
 
-export async function createTask(ctx: Ctx, title: string, day: string | null, size: Size | null) {
+export async function createTask(ctx: Ctx, title: string, day: string | null, size: Size | null, projectId: string | null = null) {
+  if (projectId) await getProjectRow(ctx, projectId);
   const id = crypto.randomUUID();
   const base = {
     id,
@@ -288,6 +296,7 @@ export async function createTask(ctx: Ctx, title: string, day: string | null, si
     position: Date.now(),
     updated_at: now(),
     deleted_at: null,
+    ...(projectId ? { project_id: projectId } : {}),
   };
   const { data, error } = await ctx.db.from("tasks").insert(base).select("*").single();
   if (error) throw error;
@@ -356,9 +365,10 @@ async function ensureTopic(ctx: Ctx, name: string): Promise<string> {
   return row.id;
 }
 
-export async function addNote(ctx: Ctx, day: string, content: string, topic?: string) {
+export async function addNote(ctx: Ctx, day: string, content: string, topic?: string, projectId?: string | null) {
   const topicId = topic?.trim() ? await ensureTopic(ctx, topic) : null;
-  const row: NoteRow = {
+  if (projectId) await getProjectRow(ctx, projectId);
+  const row: NoteRow & { project_id?: string } = {
     id: crypto.randomUUID(),
     user_id: ctx.userId,
     day,
@@ -367,6 +377,7 @@ export async function addNote(ctx: Ctx, day: string, content: string, topic?: st
     position: Date.now(),
     updated_at: now(),
     deleted_at: null,
+    ...(projectId ? { project_id: projectId } : {}),
   };
   const { error } = await ctx.db.from("notes").insert(row);
   if (error) throw error;
@@ -386,6 +397,7 @@ interface WorkoutRow {
   done: boolean;
   exercises: { name: string; unit: "reps" | "min"; value: number | null }[];
   note: string | null;
+  emoji?: string | null;
   updated_at: string;
   deleted_at: string | null;
 }
@@ -394,7 +406,7 @@ export function workoutView(w: WorkoutRow) {
   const kind = trainingKind(w.kind);
   return {
     tag: w.day,
-    training: `${kind.emoji} ${kind.label}`,
+    training: `${w.emoji || kind.emoji} ${kind.label}`,
     erledigt: w.done,
     uebungen: w.exercises.map((e) => ({
       name: e.name,
@@ -817,4 +829,219 @@ export async function undoLast(userId: string) {
     aenderungen: (entries ?? []).map((e) => e.summary),
     probleme: problems.length ? problems : undefined,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Projekte mit Meilensteinen und Terminen
+// ---------------------------------------------------------------------------
+
+interface ProjectRow {
+  id: string;
+  user_id: string;
+  name: string;
+  emoji: string;
+  note: string | null;
+  archived_at: string | null;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+interface ProjectItemRow {
+  id: string;
+  user_id: string;
+  project_id: string;
+  kind: "milestone" | "event";
+  title: string;
+  day: string;
+  time: string | null;
+  done: boolean;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+const ITEM_EMOJI = { milestone: "🏁", event: "📅" } as const;
+const MISSING_PROJECTS = "Projekte sind noch nicht eingerichtet: supabase/migrations/0007_projects.sql in Supabase ausführen.";
+
+function projectsError(error: { code?: string } | null) {
+  if (error?.code === "PGRST205" || error?.code === "42P01" || error?.code === "PGRST204" || error?.code === "42703") return new Error(MISSING_PROJECTS);
+  return error;
+}
+
+export type ProjectItemView = ReturnType<typeof itemView>;
+
+function itemView(i: ProjectItemRow, p?: ProjectRow) {
+  return {
+    id: i.id,
+    art: i.kind === "milestone" ? `${ITEM_EMOJI.milestone} Meilenstein` : `${ITEM_EMOJI.event} Termin`,
+    titel: i.title,
+    tag: i.day,
+    zeit: i.time ?? undefined,
+    erreicht: i.kind === "milestone" ? i.done : undefined,
+    projekt: p ? `${p.emoji} ${p.name}` : undefined,
+  };
+}
+
+async function getProjectRow(ctx: Ctx, id: string): Promise<ProjectRow> {
+  const { data, error } = await ctx.db.from("projects").select("*").eq("user_id", ctx.userId).eq("id", id).is("deleted_at", null).maybeSingle();
+  const err = projectsError(error);
+  if (err) throw err;
+  if (!data) throw new Error(`Projekt ${id} nicht gefunden.`);
+  return data as ProjectRow;
+}
+
+async function activeProjects(ctx: Ctx): Promise<ProjectRow[]> {
+  const { data, error } = await ctx.db.from("projects").select("*").eq("user_id", ctx.userId).is("deleted_at", null).is("archived_at", null).order("name");
+  const err = projectsError(error);
+  if (err) throw err;
+  return (data ?? []) as ProjectRow[];
+}
+
+export async function projectItemsBetween(ctx: Ctx, from: string, to: string) {
+  const projects = new Map((await activeProjects(ctx)).map((p) => [p.id, p]));
+  const { data, error } = await ctx.db
+    .from("project_items")
+    .select("*")
+    .eq("user_id", ctx.userId)
+    .is("deleted_at", null)
+    .gte("day", from)
+    .lte("day", to)
+    .order("day");
+  const err = projectsError(error);
+  if (err) throw err;
+  return ((data ?? []) as ProjectItemRow[]).filter((i) => projects.has(i.project_id)).map((i) => itemView(i, projects.get(i.project_id)));
+}
+
+export async function listProjects(ctx: Ctx) {
+  const projects = await activeProjects(ctx);
+  const ids = projects.map((p) => p.id);
+  const today = todayIn();
+  const [{ data: tasks }, { data: items }] = await Promise.all([
+    ids.length ? ctx.db.from("tasks").select("project_id, status").eq("user_id", ctx.userId).is("deleted_at", null).in("project_id", ids) : { data: [] },
+    ids.length
+      ? ctx.db.from("project_items").select("*").eq("user_id", ctx.userId).is("deleted_at", null).in("project_id", ids).gte("day", today).order("day")
+      : { data: [] },
+  ]);
+  return projects.map((p) => {
+    const t = (tasks ?? []).filter((x) => x.project_id === p.id);
+    const next = ((items ?? []) as ProjectItemRow[]).find((i) => i.project_id === p.id && !i.done);
+    return {
+      id: p.id,
+      projekt: `${p.emoji} ${p.name}`,
+      aufgaben_offen: t.filter((x) => x.status === "open").length,
+      aufgaben_erledigt: t.filter((x) => x.status === "done").length,
+      naechster_termin: next ? itemView(next) : undefined,
+    };
+  });
+}
+
+export async function projectDetail(ctx: Ctx, id: string) {
+  const p = await getProjectRow(ctx, id);
+  const [{ data: items, error: e1 }, { data: tasks, error: e2 }, { data: notes, error: e3 }] = await Promise.all([
+    ctx.db.from("project_items").select("*").eq("user_id", ctx.userId).eq("project_id", id).is("deleted_at", null).order("day"),
+    ctx.db.from("tasks").select("*").eq("user_id", ctx.userId).eq("project_id", id).is("deleted_at", null),
+    ctx.db.from("notes").select("id, day, content, archived_at").eq("user_id", ctx.userId).eq("project_id", id).is("deleted_at", null).order("day", { ascending: false }).limit(50),
+  ]);
+  for (const e of [e1, e2, e3]) if (e) throw projectsError(e);
+  return {
+    id: p.id,
+    projekt: `${p.emoji} ${p.name}`,
+    archiviert: Boolean(p.archived_at),
+    meilensteine_und_termine: ((items ?? []) as ProjectItemRow[]).map((i) => itemView(i)),
+    aufgaben: ((tasks ?? []) as TaskRow[]).map(view),
+    notizen: (notes ?? [])
+      .filter((n) => !n.archived_at)
+      .map((n) => ({ id: n.id, tag: n.day, auszug: String(n.content).slice(0, 300) })),
+  };
+}
+
+export async function createProject(ctx: Ctx, name: string, emoji?: string) {
+  const row: ProjectRow = {
+    id: crypto.randomUUID(),
+    user_id: ctx.userId,
+    name: name.trim().slice(0, 80),
+    emoji: emoji?.trim() || "📁",
+    note: null,
+    archived_at: null,
+    updated_at: now(),
+    deleted_at: null,
+  };
+  const { error } = await ctx.db.from("projects").insert(row);
+  const err = projectsError(error);
+  if (err) throw err;
+  await ctx.log("projects", row.id, null, row, `Projekt angelegt: ${row.name}`);
+  return { id: row.id, projekt: `${row.emoji} ${row.name}` };
+}
+
+export async function updateProject(ctx: Ctx, id: string, changes: { name?: string; emoji?: string; archived?: boolean }) {
+  const before = await getProjectRow(ctx, id);
+  const patch: Partial<ProjectRow> = { updated_at: now() };
+  if (changes.name?.trim()) patch.name = changes.name.trim().slice(0, 80);
+  if (changes.emoji?.trim()) patch.emoji = changes.emoji.trim();
+  if (changes.archived !== undefined) patch.archived_at = changes.archived ? now() : null;
+  const { data, error } = await ctx.db.from("projects").update(patch).eq("user_id", ctx.userId).eq("id", id).select("*").single();
+  if (error) throw error;
+  await ctx.log("projects", id, before, data, `Projekt geändert: ${before.name}`);
+  return { id, projekt: `${data.emoji} ${data.name}`, archiviert: Boolean(data.archived_at) };
+}
+
+export async function addProjectItem(
+  ctx: Ctx,
+  projectId: string,
+  kind: "milestone" | "event",
+  title: string,
+  day: string,
+  time: string | null,
+) {
+  const p = await getProjectRow(ctx, projectId);
+  const row: ProjectItemRow = {
+    id: crypto.randomUUID(),
+    user_id: ctx.userId,
+    project_id: projectId,
+    kind,
+    title: title.trim().slice(0, 200),
+    day,
+    time: kind === "event" ? time : null,
+    done: false,
+    updated_at: now(),
+    deleted_at: null,
+  };
+  const { error } = await ctx.db.from("project_items").insert(row);
+  if (error) throw error;
+  await ctx.log("project_items", row.id, null, row, `${kind === "milestone" ? "Meilenstein" : "Termin"} angelegt: ${row.title}`);
+  return itemView(row, p);
+}
+
+export async function updateProjectItem(
+  ctx: Ctx,
+  id: string,
+  changes: { title?: string; day?: string; time?: string | null; done?: boolean; remove?: boolean },
+) {
+  const { data: before, error: e0 } = await ctx.db.from("project_items").select("*").eq("user_id", ctx.userId).eq("id", id).is("deleted_at", null).maybeSingle();
+  if (e0) throw projectsError(e0);
+  if (!before) throw new Error(`Eintrag ${id} nicht gefunden.`);
+  const patch: Partial<ProjectItemRow> = { updated_at: now() };
+  if (changes.remove) patch.deleted_at = now();
+  if (changes.title?.trim()) patch.title = changes.title.trim().slice(0, 200);
+  if (changes.day) patch.day = changes.day;
+  if (changes.time !== undefined && before.kind === "event") patch.time = changes.time;
+  if (changes.done !== undefined) patch.done = changes.done;
+  const { data, error } = await ctx.db.from("project_items").update(patch).eq("user_id", ctx.userId).eq("id", id).select("*").single();
+  if (error) throw error;
+  await ctx.log("project_items", id, before, data, `${changes.remove ? "Entfernt" : "Geändert"}: ${before.title}`);
+  return changes.remove ? { entfernt: before.title } : itemView(data as ProjectItemRow);
+}
+
+export async function assignProject(ctx: Ctx, target: { taskId?: string; noteId?: string }, projectId: string | null) {
+  if (projectId) await getProjectRow(ctx, projectId);
+  const table = target.taskId ? "tasks" : "notes";
+  const id = target.taskId ?? target.noteId;
+  if (!id) throw new Error("task_id oder note_id angeben.");
+  const { data: before, error: e0 } = await ctx.db.from(table).select("*").eq("user_id", ctx.userId).eq("id", id).is("deleted_at", null).maybeSingle();
+  if (e0) throw e0;
+  if (!before) throw new Error(`${table === "tasks" ? "Aufgabe" : "Notiz"} ${id} nicht gefunden.`);
+  const { data, error } = await ctx.db.from(table).update({ project_id: projectId, updated_at: now() }).eq("user_id", ctx.userId).eq("id", id).select("*").single();
+  const err = projectsError(error);
+  if (err) throw err;
+  await ctx.log(table, id, before, data, `${table === "tasks" ? `Aufgabe „${before.title}“` : "Notiz"} ${projectId ? "einem Projekt zugeordnet" : "aus Projekt gelöst"}`);
+  return { id, projekt_id: projectId };
 }

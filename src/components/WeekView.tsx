@@ -4,10 +4,11 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useState } from "react";
 import type { Task } from "@/lib/db";
 import { addDays, formatDayShort, formatRange, isoWeek, isWeekend, today, weekDays } from "@/lib/dates";
-import { moveTask, notesInRange, locationsBetween, meditationsBetween, scheduleOnFirstFreeDay, tasksInRange, toggleTask, workoutsBetween } from "@/lib/repo";
-import { trainingKind } from "@/lib/training";
+import { moveTask, notesInRange, locationsBetween, meditationsBetween, projectItemsBetween, scheduleOnFirstFreeDay, tasksInRange, toggleTask, workoutsBetween } from "@/lib/repo";
+import { trainingKind, workoutEmoji } from "@/lib/training";
 import { countryName, flag } from "@/lib/countries";
-import { eventsForDay, eventTime, useCalendarEvents } from "@/lib/calendar";
+import { useCalendarEvents } from "@/lib/calendar";
+import { agendaRows } from "./Calendar";
 
 /**
  * Wochenübersicht (KW): Tage Mo–So mit ihren Aufgaben, Bilanz der Woche
@@ -31,6 +32,7 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
   const meditations = useLiveQuery(() => meditationsBetween(from, to), [from, to]);
   const locations = useLiveQuery(() => locationsBetween(from, to), [from, to]);
   const calendar = useCalendarEvents(from, to);
+  const projectItems = useLiveQuery(() => projectItemsBetween(from, to), [from, to]);
   const leftovers = useLiveQuery(
     async () => (await tasksInRange(prevFrom, prevTo)).filter((t) => t.status === "open"),
     [prevFrom, prevTo],
@@ -121,7 +123,7 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
                   <span className="ml-auto flex items-center gap-1">
                     {training && workout && (
                       <TrainingBadge
-                        emoji={training.emoji}
+                        emoji={workoutEmoji(workout!)}
                         label={training.label}
                         state={workout.done ? "done" : d < today() ? "missed" : "planned"}
                       />
@@ -139,21 +141,23 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
                     {dayTasks.length}/3{noteCount > 0 && ` · ${noteCount} ${noteCount === 1 ? "Notiz" : "Notizen"}`}
                   </span>
                 </div>
-                {eventsForDay(calendar.events, d).length > 0 && (
-                  <ul className="mb-1 flex flex-col gap-0.5 text-xs text-neutral-500">
-                    {eventsForDay(calendar.events, d)
-                      .slice(0, 4)
-                      .map((e, i) => (
-                        <li key={`${e.start}-${i}`} className="flex gap-2">
-                          <span className="shrink-0 whitespace-nowrap tabular-nums">📅 {eventTime(e, d)}</span>
-                          <span className="min-w-0 truncate">{e.title}</span>
+                {(() => {
+                  const rows = agendaRows(calendar.events, projectItems, d);
+                  if (rows.length === 0) return null;
+                  return (
+                    <ul className="mb-1 flex flex-col gap-0.5 text-xs text-neutral-500">
+                      {rows.slice(0, 4).map((r) => (
+                        <li key={r.key} className={`flex gap-2 ${r.done ? "line-through" : ""}`}>
+                          <span className="shrink-0 whitespace-nowrap tabular-nums">
+                            {r.icon} {r.time}
+                          </span>
+                          <span className="min-w-0 truncate">{r.title}</span>
                         </li>
                       ))}
-                    {eventsForDay(calendar.events, d).length > 4 && (
-                      <li>+ {eventsForDay(calendar.events, d).length - 4} weitere</li>
-                    )}
-                  </ul>
-                )}
+                      {rows.length > 4 && <li>+ {rows.length - 4} weitere</li>}
+                    </ul>
+                  );
+                })()}
                 {dayTasks.length === 0 ? (
                   <p className="text-sm text-neutral-400">{weekend ? "Wochenende" : "Nichts geplant"}</p>
                 ) : (

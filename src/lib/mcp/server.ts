@@ -16,6 +16,7 @@ Regeln:
 - Training: pro Tag ein Training (z. B. Joggen, Rücken, Brust, Beine, Ruhetag) mit Übungen. Es zählt nicht zu den 3 Aufgaben. Dazu pro Tag Meditation (ja/nein, Minuten). Abhaken (erledigt/meditiert) geht nur bis heute, planen auch für später. Außerdem pro Tag das Aufenthaltsland (auch für längere Zeiträume planbar). Wiederkehrende Trainings stehen im Wochenplan (get_training_plan / set_training_plan).
 - Termine: get_week zeigt pro Tag die Termine aus den verbundenen Kalendern (nur lesend). Berücksichtige volle Tage beim Verteilen von Aufgaben.
 - Notizen werden nicht gelöscht, sondern archiviert; search_notes mit archived = true sucht im Archiv.
+- Projekte (list_projects / get_project): Aufgaben und Notizen können einem Projekt zugeordnet sein (assign_project). Projekte haben Meilensteine 🏁 und Termine 📅 mit Datum (add_project_item); diese erscheinen auch in get_week unter projekt_termine.
 - Starte meist mit get_overview. Verwende die IDs aus den Antworten.
 - Fasse am Ende kurz zusammen, was du geändert hast. Mit undo_last_change lässt sich der letzte Aufruf rückgängig machen.`;
 
@@ -95,9 +96,10 @@ export function mcpHandlerFor(userId: string) {
             title: z.string().min(1).max(300),
             day: date.nullable().optional(),
             size: size.optional(),
+            project_id: id.optional().describe("Projekt, zu dem die Aufgabe gehört"),
           }),
         },
-        ({ title, day, size: s }) => run((ctx) => data.createTask(ctx, title, day ?? null, s ?? null)),
+        ({ title, day, size: s, project_id }) => run((ctx) => data.createTask(ctx, title, day ?? null, s ?? null, project_id ?? null)),
       );
 
       server.registerTool(
@@ -158,9 +160,14 @@ export function mcpHandlerFor(userId: string) {
         {
           title: "Notiz anlegen",
           description: "Neue Notiz an einem Tag, optional mit Thema (wird angelegt, falls neu). Z. B. für Zusammenfassungen.",
-          inputSchema: z.object({ day: date, content: z.string().min(1).max(20000), topic: z.string().max(100).optional() }),
+          inputSchema: z.object({
+            day: date,
+            content: z.string().min(1).max(20000),
+            topic: z.string().max(100).optional(),
+            project_id: id.optional().describe("Projekt, zu dem die Notiz gehört"),
+          }),
         },
-        ({ day, content, topic }) => run((ctx) => data.addNote(ctx, day, content, topic)),
+        ({ day, content, topic, project_id }) => run((ctx) => data.addNote(ctx, day, content, topic, project_id ?? null)),
       );
 
       server.registerTool(
@@ -275,6 +282,94 @@ export function mcpHandlerFor(userId: string) {
           inputSchema: z.object({ weekday: z.number().int().min(1).max(7), kind: z.string().min(1).max(60).nullable() }),
         },
         ({ weekday, kind }) => run((ctx) => data.setTrainingPlanDay(ctx, weekday, kind)),
+      );
+
+      server.registerTool(
+        "list_projects",
+        {
+          title: "Projekte anzeigen",
+          description: "Aktive Projekte mit Emoji, Anzahl offener/erledigter Aufgaben und nächstem Meilenstein oder Termin.",
+          inputSchema: z.object({}),
+        },
+        () => run((ctx) => data.listProjects(ctx)),
+      );
+
+      server.registerTool(
+        "get_project",
+        {
+          title: "Projekt anzeigen",
+          description: "Ein Projekt mit allen Meilensteinen, Terminen, Aufgaben und Notizen (Auszüge).",
+          inputSchema: z.object({ id }),
+        },
+        ({ id }) => run((ctx) => data.projectDetail(ctx, id)),
+      );
+
+      server.registerTool(
+        "create_project",
+        {
+          title: "Projekt anlegen",
+          description: "Neues Projekt mit Name und passendem Emoji (z. B. 🚀, 🏗️, 🎄).",
+          inputSchema: z.object({ name: z.string().min(1).max(80), emoji: z.string().max(16).optional() }),
+        },
+        ({ name, emoji }) => run((ctx) => data.createProject(ctx, name, emoji)),
+      );
+
+      server.registerTool(
+        "update_project",
+        {
+          title: "Projekt ändern",
+          description: "Projekt umbenennen, Emoji ändern oder archivieren (archived = true) bzw. reaktivieren.",
+          inputSchema: z.object({
+            id,
+            name: z.string().min(1).max(80).optional(),
+            emoji: z.string().max(16).optional(),
+            archived: z.boolean().optional(),
+          }),
+        },
+        ({ id, ...changes }) => run((ctx) => data.updateProject(ctx, id, changes)),
+      );
+
+      server.registerTool(
+        "add_project_item",
+        {
+          title: "Meilenstein oder Termin anlegen",
+          description: "Meilenstein (kind = milestone) oder Termin (kind = event, optional mit Uhrzeit HH:MM) in einem Projekt. Erscheint auch im Kalender der App.",
+          inputSchema: z.object({
+            project_id: id,
+            kind: z.enum(["milestone", "event"]),
+            title: z.string().min(1).max(200),
+            day: date,
+            time: z.string().regex(/^[0-2]\d:[0-5]\d$/, "Uhrzeit HH:MM").optional(),
+          }),
+        },
+        ({ project_id, kind, title, day, time }) => run((ctx) => data.addProjectItem(ctx, project_id, kind, title, day, time ?? null)),
+      );
+
+      server.registerTool(
+        "update_project_item",
+        {
+          title: "Meilenstein oder Termin ändern",
+          description: "Titel, Datum, Uhrzeit ändern, Meilenstein als erreicht markieren (done) oder Eintrag entfernen (remove = true).",
+          inputSchema: z.object({
+            id,
+            title: z.string().min(1).max(200).optional(),
+            day: date.optional(),
+            time: z.string().regex(/^[0-2]\d:[0-5]\d$/).nullable().optional(),
+            done: z.boolean().optional(),
+            remove: z.boolean().optional(),
+          }),
+        },
+        ({ id, ...changes }) => run((ctx) => data.updateProjectItem(ctx, id, changes)),
+      );
+
+      server.registerTool(
+        "assign_project",
+        {
+          title: "Projekt zuordnen",
+          description: "Ordnet eine Aufgabe (task_id) oder Notiz (note_id) einem Projekt zu. project_id = null löst die Zuordnung.",
+          inputSchema: z.object({ task_id: id.optional(), note_id: id.optional(), project_id: id.nullable() }),
+        },
+        ({ task_id, note_id, project_id }) => run((ctx) => data.assignProject(ctx, { taskId: task_id, noteId: note_id }, project_id)),
       );
 
       server.registerTool(

@@ -5,8 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import type { Location, Meditation, Task, Workout } from "@/lib/db";
 import { addMonths, formatMonth, monthEnd, monthGrid, monthStart, parseDay, today, weekDays } from "@/lib/dates";
 import { countryName, flag } from "@/lib/countries";
-import { locationsBetween, meditationsBetween, tasksInRange, workoutsBetween } from "@/lib/repo";
-import { trainingKind } from "@/lib/training";
+import { locationsBetween, meditationsBetween, projectItemsBetween, tasksInRange, workoutsBetween } from "@/lib/repo";
+import { trainingKind, workoutEmoji } from "@/lib/training";
+import { ITEM_EMOJI } from "./ProjectsView";
 import CountryDialog from "./CountryDialog";
 import WeekView from "./WeekView";
 
@@ -108,6 +109,8 @@ interface RangeData {
   workouts: Map<string, Workout>;
   meditations: Map<string, Meditation>;
   locations: Map<string, Location>;
+  /** Meilensteine/Termine aus Projekten pro Tag, als Emoji-Text */
+  milestones: Map<string, { milestone: boolean; title: string }[]>;
 }
 
 function useRange(from: string, to: string): RangeData | undefined {
@@ -117,6 +120,11 @@ function useRange(from: string, to: string): RangeData | undefined {
       workouts: await workoutsBetween(from, to),
       meditations: await meditationsBetween(from, to),
       locations: await locationsBetween(from, to),
+      milestones: (await projectItemsBetween(from, to)).reduce((m, i) => {
+        const list = m.get(i.day) ?? [];
+        list.push({ milestone: i.kind === "milestone", title: `${i.project.emoji} ${i.project.name}: ${ITEM_EMOJI[i.kind]} ${i.title}` });
+        return m.set(i.day, list);
+      }, new Map<string, { milestone: boolean; title: string }[]>()),
     }),
     [from, to],
   );
@@ -247,6 +255,7 @@ function MonthView({
                   tasks={tasks}
                   workout={workout}
                   meditated={meditated}
+                  milestones={data?.milestones.get(d)}
                   selected={Boolean(selection && d >= selection.from && d <= selection.to)}
                   onOpen={() => !consumeClick() && onOpenDay(d)}
                 />
@@ -271,9 +280,11 @@ function DayCell({
   workout,
   meditated,
   country,
+  milestones,
   selected,
   onOpen,
 }: {
+  milestones?: { milestone: boolean; title: string }[];
   country?: string;
   selected: boolean;
   day: string;
@@ -293,6 +304,7 @@ function DayCell({
     training ? `${training.label} ${trainingState === "done" ? "trainiert" : trainingState === "missed" ? "nicht gemacht" : "geplant"}` : null,
     meditated ? "meditiert" : null,
     country ? countryName(country) : null,
+    ...(milestones ?? []).map((m) => m.title),
   ]
     .filter(Boolean)
     .join(", ");
@@ -315,7 +327,8 @@ function DayCell({
         <span className={isToday ? "font-semibold text-orange-600" : "text-neutral-500"}>{Number(day.slice(8))}</span>
         {country && <span className="text-base leading-none sm:text-xl">{flag(country)}</span>}
       </span>
-      <span className="text-base leading-none">
+      <span className="flex items-center gap-0.5 text-base leading-none">
+        {milestones?.[0] && <span className="text-sm">{milestones.some((m) => m.milestone) ? "🏁" : "📌"}</span>}
         {training && (
           <span
             className={
@@ -326,7 +339,7 @@ function DayCell({
                   : "opacity-50"
             }
           >
-            {training.emoji}
+            {workout ? workoutEmoji(workout) : training.emoji}
           </span>
         )}
       </span>
@@ -355,6 +368,7 @@ function Legend() {
       <span className="flex items-center gap-1">
         <span className="h-1.5 w-1.5 rounded-full bg-green-500" /> meditiert
       </span>
+      <span>🏁 Meilenstein · 📌 Projekttermin</span>
       <span>Emoji blass = Training geplant / ausgelassen</span>
     </div>
   );
@@ -402,6 +416,7 @@ function YearView({
               tasks: data.tasks.filter((x) => inRange(x.day)),
               workouts: new Map([...data.workouts].filter(([d]) => inRange(d))),
               meditations: new Map([...data.meditations].filter(([d]) => inRange(d))),
+              milestones: new Map(),
               locations: new Map(),
             },
           );

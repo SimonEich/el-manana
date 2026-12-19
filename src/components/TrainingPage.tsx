@@ -12,10 +12,12 @@ import {
   removeWorkout,
   setExercises,
   setPlanDay,
+  setTrainingEmoji,
   updateWorkout,
   workoutForDay,
 } from "@/lib/repo";
-import { TRAINING_KINDS, trainingKind, unitLabel } from "@/lib/training";
+import { TRAINING_KINDS, trainingKind, unitLabel, workoutEmoji } from "@/lib/training";
+import EmojiPicker from "./EmojiPicker";
 
 /** Button auf der Tagesseite: leer = Training wählen, sonst Emoji; grün, wenn erledigt. */
 export function TrainingButton({ day, onOpen }: { day: string; onOpen: () => void }) {
@@ -38,7 +40,7 @@ export function TrainingButton({ day, onOpen }: { day: string; onOpen: () => voi
       }`}
     >
       {kind ? (
-        <span aria-hidden>{kind.emoji}</span>
+        <span aria-hidden>{workout ? workoutEmoji(workout) : kind.emoji}</span>
       ) : (
         <span aria-hidden className="text-xl font-light">
           +
@@ -116,7 +118,7 @@ function WeekPlan() {
                 }`}
                 title={kind?.label}
               >
-                {kind?.emoji ?? ""}
+                {entry ? entry.emoji || kind?.emoji : ""}
               </span>
               {kind && (
                 <button
@@ -156,7 +158,7 @@ function RepeatToggle({ workout }: { workout: Workout }) {
           type="checkbox"
           checked={active}
           onChange={(e) =>
-            void setPlanDay(wd, e.target.checked ? { kind: workout.kind, exercises: workout.exercises ?? [] } : null, workout.day)
+            void setPlanDay(wd, e.target.checked ? { kind: workout.kind, emoji: workout.emoji ?? null, exercises: workout.exercises ?? [] } : null, workout.day)
           }
           className="h-5 w-5 accent-orange-600"
         />
@@ -170,7 +172,7 @@ function RepeatToggle({ workout }: { workout: Workout }) {
       {exercisesDiffer && (
         <button
           type="button"
-          onClick={() => void setPlanDay(wd, { kind: workout.kind, exercises: workout.exercises ?? [] }, workout.day)}
+          onClick={() => void setPlanDay(wd, { kind: workout.kind, emoji: workout.emoji ?? null, exercises: workout.exercises ?? [] }, workout.day)}
           className="self-start pl-7 text-xs text-orange-700 underline dark:text-orange-400"
         >
           Übungen dieses Tages in den Plan übernehmen
@@ -260,9 +262,14 @@ function WorkoutDetail({ workout, onChange, onRemoved }: { workout: Workout; onC
           workout.done ? "border-green-500 bg-green-500/10" : "border-neutral-200 dark:border-neutral-800"
         }`}
       >
-        <span className="text-5xl" aria-hidden>
-          {kind.emoji}
-        </span>
+        <EmojiPicker
+          value={workoutEmoji(workout)}
+          set="sport"
+          size="text-5xl"
+          label="Emoji für dieses Training wählen"
+          onChange={(e) => void setTrainingEmoji(workout, e)}
+          onReset={workout.emoji ? () => void setTrainingEmoji(workout, null) : undefined}
+        />
         <div className="min-w-0 flex-1">
           <div className="text-xl font-semibold">{kind.label}</div>
           <button type="button" onClick={onChange} className="text-sm text-neutral-500 underline hover:text-neutral-800 dark:hover:text-neutral-200">

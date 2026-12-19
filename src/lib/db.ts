@@ -37,6 +37,7 @@ export interface Task extends SyncFields {
   slot: number | null;
   origin_day: string | null;
   position: number;
+  project_id?: string | null;
 }
 
 export interface Note extends SyncFields {
@@ -46,6 +47,7 @@ export interface Note extends SyncFields {
   position: number;
   /** gesetzt = archiviert (Notizen werden nicht gelöscht) */
   archived_at?: string | null;
+  project_id?: string | null;
 }
 
 export interface NoteImage extends SyncFields {
@@ -72,6 +74,8 @@ export interface Workout extends SyncFields {
   note: string | null;
   /** stammt aus dem Wochenplan (wird bei Planänderung angepasst) */
   from_plan?: boolean;
+  /** eigenes Emoji (sonst das der Trainingsart) */
+  emoji?: string | null;
 }
 
 /** Meditation eines Tages. */
@@ -87,6 +91,26 @@ export interface Location extends SyncFields {
   day: string;
   /** ISO-Ländercode, z. B. "CH" */
   country: string;
+}
+
+export interface Project extends SyncFields {
+  name: string;
+  emoji: string;
+  note: string | null;
+  archived_at: string | null;
+}
+
+export type ProjectItemKind = "milestone" | "event";
+
+/** Meilenstein oder Termin eines Projekts. */
+export interface ProjectItem extends SyncFields {
+  project_id: string;
+  kind: ProjectItemKind;
+  title: string;
+  day: string;
+  /** HH:MM, nur bei Terminen */
+  time: string | null;
+  done: boolean;
 }
 
 /** Einstellung als Schlüssel/Wert (z. B. training_plan, calendars). */
@@ -107,7 +131,7 @@ export interface Meta {
   value: string;
 }
 
-export const SYNC_TABLES = ["topics", "tasks", "notes", "note_images", "workouts", "meditations", "locations", "user_settings"] as const;
+export const SYNC_TABLES = ["topics", "tasks", "notes", "note_images", "workouts", "meditations", "locations", "user_settings", "projects", "project_items"] as const;
 export type SyncTable = (typeof SYNC_TABLES)[number];
 
 export const db = new Dexie("el-manana") as Dexie & {
@@ -119,6 +143,8 @@ export const db = new Dexie("el-manana") as Dexie & {
   meditations: EntityTable<Meditation, "id">;
   locations: EntityTable<Location, "id">;
   user_settings: EntityTable<Setting, "id">;
+  projects: EntityTable<Project, "id">;
+  project_items: EntityTable<ProjectItem, "id">;
   image_blobs: EntityTable<ImageBlob, "id">;
   meta: EntityTable<Meta, "key">;
 };
@@ -146,6 +172,13 @@ db.version(4).stores({
 
 db.version(5).stores({
   user_settings: "id, user_id, key, dirty",
+});
+
+db.version(6).stores({
+  tasks: "id, user_id, day, [user_id+day], dirty, project_id",
+  notes: "id, user_id, day, topic_id, [user_id+day], dirty, project_id",
+  projects: "id, user_id, dirty",
+  project_items: "id, user_id, project_id, day, [user_id+day], dirty",
 });
 
 export function nowIso(): string {

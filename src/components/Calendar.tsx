@@ -8,20 +8,71 @@ import {
   getCalendarSettings,
   saveCalendarSettings,
   useCalendarEvents,
+  type CalendarEvent,
   type CalendarSource,
 } from "@/lib/calendar";
+import type { Project, ProjectItem } from "@/lib/db";
+import { projectItemsBetween } from "@/lib/repo";
+import { ITEM_EMOJI } from "./ProjectsView";
 
-/** Termine des Tages (nur lesend) auf der Tagesseite. */
+/** Eine Zeile der Tagesagenda: Kalendertermin oder Meilenstein/Termin eines Projekts. */
+export interface AgendaRow {
+  key: string;
+  sort: string;
+  time: string;
+  icon: string;
+  title: string;
+  sub?: string;
+  done?: boolean;
+}
+
+const hhmm = new Intl.DateTimeFormat("de-CH", { hour: "2-digit", minute: "2-digit" });
+
+/** Kalendertermine und Projekt-Einträge eines Tages, nach Zeit sortiert. */
+export function agendaRows(
+  events: CalendarEvent[] | undefined,
+  items: (ProjectItem & { project: Project })[] | undefined,
+  day: string,
+): AgendaRow[] {
+  const rows: AgendaRow[] = [];
+  eventsForDay(events, day).forEach((e, i) => {
+    const time = eventTime(e, day);
+    rows.push({
+      key: `cal-${e.start}-${i}`,
+      sort: e.allDay || time.startsWith("bis") || time === "ganztägig" ? "00:00" : hhmm.format(new Date(e.start)),
+      time,
+      icon: "📅",
+      title: e.title,
+      sub: e.location,
+    });
+  });
+  for (const it of items ?? []) {
+    if (it.day !== day) continue;
+    rows.push({
+      key: `pi-${it.id}`,
+      sort: it.time ?? "00:00",
+      time: it.kind === "milestone" ? "Meilenstein" : (it.time ?? "ganztägig"),
+      icon: `${it.project.emoji}${ITEM_EMOJI[it.kind]}`,
+      title: it.title,
+      sub: it.project.name,
+      done: it.done,
+    });
+  }
+  return rows.sort((a, b) => a.sort.localeCompare(b.sort));
+}
+
+/** Termine des Tages (Kalender nur lesend, dazu Meilensteine/Termine aus Projekten) auf der Tagesseite. */
 export function DayAgenda({ day }: { day: string }) {
   const { configured, events, errors } = useCalendarEvents(day, day);
+  const items = useLiveQuery(() => projectItemsBetween(day, day), [day]);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const list = eventsForDay(events, day);
+  const rows = agendaRows(events, items, day);
 
-  if (configured === undefined) return null;
+  if (configured === undefined || items === undefined) return null;
 
   return (
     <section>
-      {configured ? (
+      {configured || rows.length > 0 ? (
         <>
           <div className="mb-2 flex items-center justify-between">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">Termine</h2>
@@ -35,18 +86,21 @@ export function DayAgenda({ day }: { day: string }) {
               ⚙︎
             </button>
           </div>
-          {events === undefined ? (
+          {configured && events === undefined && rows.length === 0 ? (
             <p className="text-sm text-neutral-400">Lade Termine …</p>
-          ) : list.length === 0 ? (
+          ) : rows.length === 0 ? (
             <p className="text-sm text-neutral-400">Keine Termine.</p>
           ) : (
             <ul className="flex flex-col gap-1">
-              {list.map((e, i) => (
-                <li key={`${e.start}-${e.title}-${i}`} className="flex gap-3 text-sm">
-                  <span className="w-24 shrink-0 whitespace-nowrap tabular-nums text-neutral-500">{eventTime(e, day)}</span>
+              {rows.map((r) => (
+                <li key={r.key} className={`flex gap-3 text-sm ${r.done ? "text-neutral-400 line-through" : ""}`}>
+                  <span className="w-24 shrink-0 whitespace-nowrap tabular-nums text-neutral-500">{r.time}</span>
                   <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                    {e.title}
-                    {e.location && <span className="text-neutral-400"> · {e.location}</span>}
+                    <span aria-hidden className="mr-1.5">
+                      {r.icon}
+                    </span>
+                    {r.title}
+                    {r.sub && <span className="text-neutral-400"> · {r.sub}</span>}
                   </span>
                 </li>
               ))}
@@ -57,6 +111,15 @@ export function DayAgenda({ day }: { day: string }) {
               {err}
             </p>
           ))}
+          {!configured && (
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="mt-1 text-xs text-neutral-500 underline hover:text-neutral-800 dark:hover:text-neutral-200"
+            >
+              📅 Outlook oder Google dazu einblenden
+            </button>
+          )}
         </>
       ) : (
         <button
@@ -89,6 +152,10 @@ function CalendarSettingsDialog({ onClose }: { onClose: () => void }) {
     const clean = url.trim().replace(/^webcals?:\/\//i, "https://");
     if (!/^https:\/\/\S+$/i.test(clean)) {
       setError("Bitte einen https- oder webcal-Link einfügen.");
+      return;
+    }
+    if (/calendar\.google\.com\/calendar\/ical\/[^/]+\/public\//i.test(clean)) {
+      setError("Das ist die öffentliche Google-Adresse – sie geht nur bei öffentlichen Kalendern. Nimm die „Privatadresse im iCal-Format“ (enthält „private-“).");
       return;
     }
     if (sources.length >= 5) {
@@ -125,7 +192,7 @@ function CalendarSettingsDialog({ onClose }: { onClose: () => void }) {
             Kalender wählen, „Kann alle Details anzeigen“ → ICS-Link kopieren. (Falls die Option fehlt, hat die IT sie gesperrt.)
           </li>
           <li>
-            <b>Google:</b> calendar.google.com → Einstellungen → Kalender wählen → „Privatadresse im iCal-Format“.
+            <b>Google:</b> calendar.google.com → Einstellungen (Zahnrad) → links unter „Meine Kalender“ den Kalender wählen → ganz unten „Privatadresse im iCal-Format“ kopieren (nicht die öffentliche Adresse).
           </li>
           <li>
             <b>iCloud:</b> Kalender-App → Kalender freigeben → „Öffentlicher Kalender“ → Link kopieren.

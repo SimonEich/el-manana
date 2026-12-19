@@ -16,7 +16,7 @@ import {
   updateWorkout,
   workoutForDay,
 } from "@/lib/repo";
-import { trainingKind } from "@/lib/training";
+import { trainingKind, workoutEmoji } from "@/lib/training";
 
 type Mode = { kind: "day"; day: string } | { kind: "overdue" };
 
@@ -220,7 +220,7 @@ function DayCloseDialog({ mode, onClose, onGoTo }: { mode: Mode; onClose: () => 
                   onChange={(e) => void updateWorkout(workout.id, { done: e.target.checked })}
                   className="h-5 w-5 accent-green-600"
                 />
-                <span aria-hidden>{training.emoji}</span> {training.label} gemacht?
+                <span aria-hidden>{workoutEmoji(workout!)}</span> {training.label} gemacht?
               </label>
             )}
             {!meditation?.done && (

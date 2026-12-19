@@ -15,16 +15,17 @@ const PULL_OVERLAP_MS = 5_000; // gegen Transaktionen, die verspätet committen
 const UNIQUE_VIOLATION = "23505";
 
 // Reihenfolge wegen Fremdschlüsseln: Themen vor Notizen vor Bildern.
-const PUSH_ORDER: SyncTable[] = ["topics", "notes", "note_images", "tasks", "workouts", "meditations", "locations", "user_settings"];
+const PUSH_ORDER: SyncTable[] = ["topics", "projects", "project_items", "notes", "note_images", "tasks", "workouts", "meditations", "locations", "user_settings"];
 
 // Tabellen aus späteren Migrationen: fehlen sie auf dem Server noch, wird nur diese Tabelle übersprungen.
-const OPTIONAL_TABLES = new Set<SyncTable>(["workouts", "meditations", "locations", "user_settings"]);
+const OPTIONAL_TABLES = new Set<SyncTable>(["workouts", "meditations", "locations", "user_settings", "projects", "project_items"]);
 const isMissingTable = (error: { code?: string } | null) => error?.code === "PGRST205" || error?.code === "42P01";
 
 // Spalten aus späteren Migrationen: fehlen sie auf dem Server noch, werden sie beim Hochladen weggelassen.
 const OPTIONAL_COLUMNS: Partial<Record<SyncTable, string[]>> = {
-  notes: ["archived_at"],
-  workouts: ["from_plan"],
+  notes: ["archived_at", "project_id"],
+  workouts: ["from_plan", "emoji"],
+  tasks: ["project_id"],
 };
 const isMissingColumn = (error: { code?: string } | null) => error?.code === "PGRST204" || error?.code === "42703";
 const missingColumns = new Set<SyncTable>();
@@ -187,7 +188,11 @@ async function pushTasks(rows: Task[]): Promise<string | undefined> {
   for (let pass = 0; pass < 3 && pending.length > 0; pass++) {
     const failed: Task[] = [];
     for (const row of pending) {
-      const { error } = await supabase.from("tasks").upsert(toRemote(row));
+      let { error } = await supabase.from("tasks").upsert(withoutOptionalColumns("tasks", toRemote(row)));
+      if (error && isMissingColumn(error) && !missingColumns.has("tasks")) {
+        missingColumns.add("tasks");
+        ({ error } = await supabase.from("tasks").upsert(withoutOptionalColumns("tasks", toRemote(row))));
+      }
       if (!error) {
         await markClean("tasks", [row]);
       } else if (error.code === UNIQUE_VIOLATION) {
@@ -202,7 +207,7 @@ async function pushTasks(rows: Task[]): Promise<string | undefined> {
   for (const row of pending) {
     const backlogged: Task = { ...row, day: null, slot: null, position: Date.now(), updated_at: nowIso() };
     await db.tasks.put({ ...backlogged, dirty: 1 });
-    const { error } = await supabase.from("tasks").upsert(toRemote(backlogged));
+    const { error } = await supabase.from("tasks").upsert(withoutOptionalColumns("tasks", toRemote(backlogged)));
     if (error) throw error;
     await markClean("tasks", [backlogged]);
     moved.push(row.title);

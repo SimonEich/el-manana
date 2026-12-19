@@ -103,3 +103,14 @@ Einmalig `supabase/migrations/0006_settings_archive_plan.sql` im Supabase-SQL-Ed
   Nur komplett leere Notizen verschwinden ganz.
 - Connector: `get_training_plan`, `set_training_plan`; `get_week` enthält Termine; `search_notes` mit `archived: true` sucht im Archiv.
 
+## Projekte, Meilensteine, eigenes Trainings-Emoji
+
+Einmalig `supabase/migrations/0007_projects.sql` im Supabase-SQL-Editor ausführen.
+
+- **📁 Projekte** (eigener Reiter): Projekt mit Emoji anlegen. Darin gibt es 🏁 Meilensteine und 📅 Termine mit Datum (Termine optional mit Uhrzeit), Aufgaben mit Fortschrittsbalken und Notizen.
+  Aufgaben ordnest du über ⋯ → „📁 Projekt …“ zu, Notizen über die Projektauswahl neben dem Thema. Danach zeigt die Aufgabe das Projekt-Emoji.
+- Meilensteine und Projekttermine erscheinen unter „Termine“ auf der Tagesseite, in der Woche und im Monat (🏁 / 📌).
+- **Trainings-Emoji:** Auf der Trainingsseite auf das Emoji tippen, um ein Emoji vorzuschlagen oder ein eigenes einzugeben. Es gilt für diese Trainingsart künftig und im Wochenplan.
+- **Handy:** Die Reiter oben zeigen nur Emojis (☀️ 📅 📁 📝 📥).
+- Connector: `list_projects`, `get_project`, `create_project`, `update_project`, `add_project_item`, `update_project_item`, `assign_project`. `create_task` und `add_note` nehmen `project_id`.
+

@@ -1,9 +1,10 @@
 "use client";
 
+import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { Task, TaskSize } from "@/lib/db";
 import { addDays, formatDayShort, today } from "@/lib/dates";
-import { deleteTask, moveTask, setTaskSize, toggleTask, updateTask } from "@/lib/repo";
+import { allProjects, deleteTask, moveTask, setTaskProject, setTaskSize, toggleTask, updateTask } from "@/lib/repo";
 import { useDismiss } from "./useDismiss";
 
 const SIZES: TaskSize[] = ["S", "M", "L"];
@@ -21,6 +22,9 @@ export default function TaskRow({
   const [title, setTitle] = useState(task.title);
   const [prevTitle, setPrevTitle] = useState(task.title);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [projectMenu, setProjectMenu] = useState(false);
+  const projects = useLiveQuery(() => allProjects(), []);
+  const project = projects?.find((p) => p.id === task.project_id);
   const menuRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
 
@@ -37,7 +41,10 @@ export default function TaskRow({
     ro.observe(el);
     return () => ro.disconnect();
   }, [title]);
-  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  const closeMenu = useCallback(() => {
+    setMenuOpen(false);
+    setProjectMenu(false);
+  }, []);
   useDismiss(menuRef, menuOpen, closeMenu);
   const done = task.status === "done";
 
@@ -68,6 +75,11 @@ export default function TaskRow({
         aria-label={done ? "Als offen markieren" : "Als erledigt markieren"}
         className="h-5 w-5 shrink-0 accent-orange-600"
       />
+      {project && (
+        <span title={`Projekt: ${project.name}`} aria-label={`Projekt: ${project.name}`} className="shrink-0 text-lg leading-none">
+          {project.emoji}
+        </span>
+      )}
       <textarea
         ref={titleRef}
         rows={1}
@@ -112,8 +124,38 @@ export default function TaskRow({
         >
           ⋯
         </button>
-        {menuOpen && (
+        {menuOpen && projectMenu && (
+          <div className="absolute right-0 z-10 mt-1 max-h-72 w-56 overflow-y-auto rounded-xl border border-black/10 bg-white text-sm shadow-lg dark:border-white/10 dark:bg-neutral-900">
+            <MenuItem onClick={() => setProjectMenu(false)}>‹ Zurück</MenuItem>
+            {(projects ?? []).map((p) => (
+              <MenuItem
+                key={p.id}
+                onClick={() => {
+                  closeMenu();
+                  void setTaskProject(task.id, p.id);
+                }}
+              >
+                <span className="mr-2">{p.emoji}</span>
+                {p.name}
+                {p.id === task.project_id && " ✓"}
+              </MenuItem>
+            ))}
+            {(projects ?? []).length === 0 && <p className="px-3 py-2 text-xs text-neutral-500">Noch keine Projekte – lege eines im Reiter 📁 Projekte an.</p>}
+            {task.project_id && (
+              <MenuItem
+                onClick={() => {
+                  closeMenu();
+                  void setTaskProject(task.id, null);
+                }}
+              >
+                Kein Projekt
+              </MenuItem>
+            )}
+          </div>
+        )}
+        {menuOpen && !projectMenu && (
           <div className="absolute right-0 z-10 mt-1 w-44 overflow-hidden rounded-xl border border-black/10 bg-white text-sm shadow-lg dark:border-white/10 dark:bg-neutral-900">
+            <MenuItem onClick={() => setProjectMenu(true)}>📁 Projekt …</MenuItem>
             {day && <MenuItem onClick={() => move(addDays(day, 1))}>Auf morgen</MenuItem>}
             {day ? (
               <MenuItem onClick={() => move(null)}>Ins Backlog</MenuItem>

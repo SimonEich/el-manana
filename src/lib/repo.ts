@@ -1,4 +1,4 @@
-import { db, newId, nowIso, stableId, type Exercise, type Note, type Task, type TaskSize, type Location, type Meditation, type Topic, type Workout } from "./db";
+import { db, newId, nowIso, stableId, type Project, type ProjectItem, type ProjectItemKind, type Exercise, type Note, type Task, type TaskSize, type Location, type Meditation, type Topic, type Workout } from "./db";
 import { addDays, isoWeekday, isWeekend, today } from "./dates";
 import { defaultExercises } from "./training";
 import { requestSync } from "./sync";
@@ -40,7 +40,7 @@ async function freeSlot(day: string): Promise<number | null> {
  * Legt eine Aufgabe an. Ist der Tag voll (3 Aufgaben), landet sie im Backlog.
  * Rückgabe: wo die Aufgabe gelandet ist.
  */
-export async function addTask(title: string, day: string | null): Promise<"day" | "backlog"> {
+export async function addTask(title: string, day: string | null, projectId: string | null = null): Promise<"day" | "backlog"> {
   const clean = title.trim();
   if (!clean) return "backlog";
   return db.transaction("rw", db.tasks, async () => {
@@ -57,6 +57,7 @@ export async function addTask(title: string, day: string | null): Promise<"day" 
       slot: onDay ? slot : null,
       origin_day: onDay ? day : null,
       position: Date.now(),
+      project_id: projectId,
       deleted_at: null,
       ...stamp(),
     });
@@ -186,7 +187,7 @@ export async function notesForDay(day: string): Promise<Note[]> {
   return rows.filter((n) => !n.deleted_at && !n.archived_at).sort((a, b) => a.position - b.position);
 }
 
-export async function addNote(day: string, topicId: string | null = null): Promise<string> {
+export async function addNote(day: string, topicId: string | null = null, projectId: string | null = null): Promise<string> {
   const id = newId();
   await db.notes.add({
     id,
@@ -195,6 +196,7 @@ export async function addNote(day: string, topicId: string | null = null): Promi
     topic_id: topicId,
     content: "",
     position: Date.now(),
+    project_id: projectId,
     deleted_at: null,
     ...stamp(),
   });
@@ -202,7 +204,7 @@ export async function addNote(day: string, topicId: string | null = null): Promi
   return id;
 }
 
-export async function updateNote(id: string, changes: Partial<Pick<Note, "content" | "topic_id">>) {
+export async function updateNote(id: string, changes: Partial<Pick<Note, "content" | "topic_id" | "project_id">>) {
   await db.notes.update(id, { ...changes, ...stamp() });
   requestSync();
 }
@@ -336,8 +338,9 @@ export async function workoutsBetween(from: string, to: string): Promise<Map<str
 /** Training für den Tag wählen bzw. wechseln (Übungen werden auf die Vorschläge der Art gesetzt). */
 export async function chooseWorkout(day: string, kind: string): Promise<Workout> {
   const existing = await workoutForDay(day);
+  const emoji = (await getTrainingEmojis())[kind] ?? null;
   const row: Workout = existing
-    ? { ...existing, kind, done: false, exercises: defaultExercises(kind), from_plan: false, ...stamp() }
+    ? { ...existing, kind, emoji, done: false, exercises: defaultExercises(kind), from_plan: false, ...stamp() }
     : {
         id: newId(),
         user_id: uid(),
@@ -346,6 +349,7 @@ export async function chooseWorkout(day: string, kind: string): Promise<Workout>
         done: false,
         exercises: defaultExercises(kind),
         note: null,
+        emoji,
         from_plan: false,
         deleted_at: null,
         ...stamp(),
@@ -515,6 +519,7 @@ export async function setSetting(key: string, value: unknown) {
 export interface PlanEntry {
   kind: string;
   exercises: Exercise[];
+  emoji?: string | null;
 }
 /** Schlüssel "1" (Montag) … "7" (Sonntag). */
 export type TrainingPlan = Partial<Record<string, PlanEntry>>;
@@ -532,7 +537,7 @@ export async function getTrainingPlan(): Promise<TrainingPlan> {
  */
 export async function setPlanDay(weekday: number, entry: PlanEntry | null, keepDay?: string) {
   const plan = { ...(await getTrainingPlan()) };
-  if (entry) plan[String(weekday)] = { kind: entry.kind, exercises: entry.exercises.map((e) => ({ ...e, value: null })) };
+  if (entry) plan[String(weekday)] = { kind: entry.kind, emoji: entry.emoji ?? null, exercises: entry.exercises.map((e) => ({ ...e, value: null })) };
   else delete plan[String(weekday)];
   await setSetting(PLAN_KEY, plan);
 
@@ -545,7 +550,7 @@ export async function setPlanDay(weekday: number, entry: PlanEntry | null, keepD
     for (const w of rows) {
       if (w.deleted_at || !w.from_plan || w.done || w.day === keepDay || isoWeekday(w.day) !== weekday) continue;
       const next = plan[String(weekday)];
-      if (next) await db.workouts.update(w.id, { kind: next.kind, exercises: next.exercises, ...stamp() });
+      if (next) await db.workouts.update(w.id, { kind: next.kind, emoji: next.emoji ?? null, exercises: next.exercises, ...stamp() });
       else await db.workouts.update(w.id, { deleted_at: nowIso(), ...stamp() });
     }
   });
@@ -578,6 +583,7 @@ export async function applyTrainingPlan() {
       user_id: user,
       day: d,
       kind: entry.kind,
+      emoji: entry.emoji ?? null,
       done: false,
       exercises: entry.exercises,
       note: null,
@@ -605,4 +611,144 @@ export async function overdueTasks(): Promise<Task[]> {
 /** Aufgabe auf den ersten Werktag ab `from` mit freiem Platz legen (max. 60 Tage). */
 export function moveToNextFreeDay(id: string, from: string): Promise<string | null> {
   return scheduleOnFirstFreeDay(id, from, addDays(from, 60), isWeekend, (d) => addDays(d, 1));
+}
+
+// ---------------------------------------------------------------------------
+// Eigenes Trainings-Emoji (gemerkt pro Trainingsart)
+// ---------------------------------------------------------------------------
+
+const EMOJI_KEY = "training_emojis";
+
+export async function getTrainingEmojis(): Promise<Record<string, string>> {
+  return (await getSetting<Record<string, string>>(EMOJI_KEY)) ?? {};
+}
+
+/**
+ * Emoji für eine Trainingsart festlegen (null = Standard).
+ * Gilt für dieses Training, alle künftigen dieser Art und den Wochenplan.
+ */
+export async function setTrainingEmoji(workout: Workout, emoji: string | null) {
+  const map = { ...(await getTrainingEmojis()) };
+  if (emoji) map[workout.kind] = emoji;
+  else delete map[workout.kind];
+  await setSetting(EMOJI_KEY, map);
+
+  const rows = await db.workouts.where("[user_id+day]").between([uid(), today()], [uid(), "9999-12-31"], true, true).toArray();
+  await db.transaction("rw", db.workouts, async () => {
+    await db.workouts.update(workout.id, { emoji, ...stamp() });
+    for (const w of rows) {
+      if (w.id !== workout.id && !w.deleted_at && w.kind === workout.kind) await db.workouts.update(w.id, { emoji, ...stamp() });
+    }
+  });
+  const plan = await getTrainingPlan();
+  let changed = false;
+  for (const entry of Object.values(plan)) {
+    if (entry && entry.kind === workout.kind) {
+      entry.emoji = emoji;
+      changed = true;
+    }
+  }
+  if (changed) await setSetting(PLAN_KEY, plan);
+  requestSync();
+}
+
+// ---------------------------------------------------------------------------
+// Projekte, Meilensteine und Termine
+// ---------------------------------------------------------------------------
+
+export async function allProjects(includeArchived = false): Promise<Project[]> {
+  const rows = await db.projects.where("user_id").equals(uid()).toArray();
+  return rows
+    .filter((p) => !p.deleted_at && (includeArchived || !p.archived_at))
+    .sort((a, b) => a.name.localeCompare(b.name, "de"));
+}
+
+export async function getProject(id: string): Promise<Project | null> {
+  const p = await db.projects.get(id);
+  return p && !p.deleted_at ? p : null;
+}
+
+export async function addProject(name: string, emoji: string): Promise<string> {
+  const id = newId();
+  await db.projects.add({
+    id,
+    user_id: uid(),
+    name: name.trim().slice(0, 80) || "Neues Projekt",
+    emoji: emoji || "📁",
+    note: null,
+    archived_at: null,
+    deleted_at: null,
+    ...stamp(),
+  });
+  requestSync();
+  return id;
+}
+
+export async function updateProject(id: string, patch: Partial<Pick<Project, "name" | "emoji" | "note" | "archived_at">>) {
+  await db.projects.update(id, { ...patch, ...stamp() });
+  requestSync();
+}
+
+export async function tasksForProject(projectId: string): Promise<Task[]> {
+  const rows = await db.tasks.where("project_id").equals(projectId).toArray();
+  return rows
+    .filter((t) => t.user_id === uid() && !t.deleted_at)
+    .sort((a, b) => Number(a.status === "done") - Number(b.status === "done") || (a.day ?? "9999").localeCompare(b.day ?? "9999"));
+}
+
+export async function notesForProject(projectId: string): Promise<Note[]> {
+  const rows = await db.notes.where("project_id").equals(projectId).toArray();
+  return rows.filter((n) => n.user_id === uid() && !n.deleted_at && !n.archived_at).sort((a, b) => b.day.localeCompare(a.day));
+}
+
+export async function setTaskProject(id: string, projectId: string | null) {
+  await db.tasks.update(id, { project_id: projectId, ...stamp() });
+  requestSync();
+}
+
+export async function setNoteProject(id: string, projectId: string | null) {
+  await updateNote(id, { project_id: projectId });
+}
+
+export async function itemsForProject(projectId: string): Promise<ProjectItem[]> {
+  const rows = await db.project_items.where("project_id").equals(projectId).toArray();
+  return rows
+    .filter((i) => i.user_id === uid() && !i.deleted_at)
+    .sort((a, b) => a.day.localeCompare(b.day) || (a.time ?? "").localeCompare(b.time ?? ""));
+}
+
+/** Meilensteine und Termine aller aktiven Projekte im Zeitraum, mit dem Projekt dazu. */
+export async function projectItemsBetween(from: string, to: string): Promise<(ProjectItem & { project: Project })[]> {
+  const rows = await db.project_items.where("[user_id+day]").between([uid(), from], [uid(), to], true, true).toArray();
+  const projects = new Map((await allProjects()).map((p) => [p.id, p]));
+  return rows
+    .filter((i) => !i.deleted_at && projects.has(i.project_id))
+    .map((i) => ({ ...i, project: projects.get(i.project_id)! }))
+    .sort((a, b) => a.day.localeCompare(b.day) || (a.time ?? "").localeCompare(b.time ?? ""));
+}
+
+export async function addProjectItem(projectId: string, kind: ProjectItemKind, title: string, day: string, time: string | null) {
+  await db.project_items.add({
+    id: newId(),
+    user_id: uid(),
+    project_id: projectId,
+    kind,
+    title: title.trim().slice(0, 200),
+    day,
+    time: kind === "event" && time ? time : null,
+    done: false,
+    deleted_at: null,
+    ...stamp(),
+  });
+  requestSync();
+}
+
+export async function updateProjectItem(id: string, patch: Partial<Pick<ProjectItem, "title" | "day" | "time" | "done">>) {
+  await db.project_items.update(id, { ...patch, ...stamp() });
+  requestSync();
+}
+
+export async function removeProjectItem(id: string) {
+  await db.project_items.update(id, { deleted_at: nowIso(), ...stamp() });
+  requestSync();
 }

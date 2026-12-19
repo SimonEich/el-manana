@@ -49,3 +49,8 @@ export function defaultExercises(key: string): Exercise[] {
 }
 
 export const unitLabel = (unit: ExerciseUnit) => (unit === "reps" ? "Wdh." : "Min.");
+
+/** Emoji eines Trainings: eigenes, sonst das der Art. */
+export function workoutEmoji(w: { kind: string; emoji?: string | null }): string {
+  return w.emoji || trainingKind(w.kind).emoji;
+}
