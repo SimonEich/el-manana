@@ -13,7 +13,9 @@ Regeln:
 - Ein Tag hat max. 3 Aufgaben. Was nicht passt, gehört ins Backlog (day = null).
 - Größen: S = klein (unter 1 Std.), M = mittel (ca. halber Tag), L = groß (fast ganzer Tag). Schätze fehlende Größen selbst und setze sie mit update_task.
 - Beim Verteilen: an einem Tag höchstens eine L-Aufgabe, große Aufgaben eher früh in der Woche, Wochenenden nur auf ausdrücklichen Wunsch.
-- Training: pro Tag ein Training (z. B. Joggen, Rücken, Brust, Beine, Ruhetag) mit Übungen. Es zählt nicht zu den 3 Aufgaben. Dazu pro Tag Meditation (ja/nein, Minuten). Abhaken (erledigt/meditiert) geht nur bis heute, planen auch für später. Außerdem pro Tag das Aufenthaltsland (auch für längere Zeiträume planbar).
+- Training: pro Tag ein Training (z. B. Joggen, Rücken, Brust, Beine, Ruhetag) mit Übungen. Es zählt nicht zu den 3 Aufgaben. Dazu pro Tag Meditation (ja/nein, Minuten). Abhaken (erledigt/meditiert) geht nur bis heute, planen auch für später. Außerdem pro Tag das Aufenthaltsland (auch für längere Zeiträume planbar). Wiederkehrende Trainings stehen im Wochenplan (get_training_plan / set_training_plan).
+- Termine: get_week zeigt pro Tag die Termine aus den verbundenen Kalendern (nur lesend). Berücksichtige volle Tage beim Verteilen von Aufgaben.
+- Notizen werden nicht gelöscht, sondern archiviert; search_notes mit archived = true sucht im Archiv.
 - Starte meist mit get_overview. Verwende die IDs aus den Antworten.
 - Fasse am Ende kurz zusammen, was du geändert hast. Mit undo_last_change lässt sich der letzte Aufruf rückgängig machen.`;
 
@@ -46,7 +48,7 @@ export function mcpHandlerFor(userId: string) {
         "get_week",
         {
           title: "Woche anzeigen",
-          description: "Alle Tage (Mo–So) der Woche, in der das Datum liegt, mit Aufgaben und freien Plätzen.",
+          description: "Alle Tage (Mo–So) der Woche, in der das Datum liegt, mit Aufgaben, freien Plätzen, Training, Land und Terminen aus verbundenen Kalendern.",
           inputSchema: z.object({ date }),
         },
         ({ date: d }) => run((ctx) => data.week(ctx, d)),
@@ -145,6 +147,7 @@ export function mcpHandlerFor(userId: string) {
             from: date.optional(),
             to: date.optional(),
             limit: z.number().int().min(1).max(200).default(50),
+            archived: z.boolean().optional().describe("true = nur im Archiv suchen (archivierte Notizen)"),
           }),
         },
         (args) => run((ctx) => data.searchNotes(ctx, args)),
@@ -251,6 +254,27 @@ export function mcpHandlerFor(userId: string) {
           inputSchema: z.object({ from: date, to: date, country: z.string().min(2).max(60).nullable() }),
         },
         ({ from, to, country }) => run((ctx) => data.setLocations(ctx, from, to, country)),
+      );
+
+      server.registerTool(
+        "get_training_plan",
+        {
+          title: "Trainings-Wochenplan anzeigen",
+          description: "Wiederkehrende Trainings pro Wochentag (z. B. jeden Montag Rücken).",
+          inputSchema: z.object({}),
+        },
+        () => run((ctx) => data.getTrainingPlan(ctx)),
+      );
+
+      server.registerTool(
+        "set_training_plan",
+        {
+          title: "Trainings-Wochenplan ändern",
+          description:
+            "Wiederkehrendes Training für einen Wochentag setzen (weekday 1 = Montag … 7 = Sonntag). kind = Art (z. B. Rücken, Joggen) oder null zum Entfernen. Passt die nächsten 12 Wochen an; erledigte und selbst geänderte Tage bleiben.",
+          inputSchema: z.object({ weekday: z.number().int().min(1).max(7), kind: z.string().min(1).max(60).nullable() }),
+        },
+        ({ weekday, kind }) => run((ctx) => data.setTrainingPlanDay(ctx, weekday, kind)),
       );
 
       server.registerTool(

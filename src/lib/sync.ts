@@ -15,11 +15,26 @@ const PULL_OVERLAP_MS = 5_000; // gegen Transaktionen, die verspätet committen
 const UNIQUE_VIOLATION = "23505";
 
 // Reihenfolge wegen Fremdschlüsseln: Themen vor Notizen vor Bildern.
-const PUSH_ORDER: SyncTable[] = ["topics", "notes", "note_images", "tasks", "workouts", "meditations", "locations"];
+const PUSH_ORDER: SyncTable[] = ["topics", "notes", "note_images", "tasks", "workouts", "meditations", "locations", "user_settings"];
 
 // Tabellen aus späteren Migrationen: fehlen sie auf dem Server noch, wird nur diese Tabelle übersprungen.
-const OPTIONAL_TABLES = new Set<SyncTable>(["workouts", "meditations", "locations"]);
+const OPTIONAL_TABLES = new Set<SyncTable>(["workouts", "meditations", "locations", "user_settings"]);
 const isMissingTable = (error: { code?: string } | null) => error?.code === "PGRST205" || error?.code === "42P01";
+
+// Spalten aus späteren Migrationen: fehlen sie auf dem Server noch, werden sie beim Hochladen weggelassen.
+const OPTIONAL_COLUMNS: Partial<Record<SyncTable, string[]>> = {
+  notes: ["archived_at"],
+  workouts: ["from_plan"],
+};
+const isMissingColumn = (error: { code?: string } | null) => error?.code === "PGRST204" || error?.code === "42703";
+const missingColumns = new Set<SyncTable>();
+
+function withoutOptionalColumns(table: SyncTable, row: Record<string, unknown>) {
+  if (!missingColumns.has(table)) return row;
+  const copy = { ...row };
+  for (const col of OPTIONAL_COLUMNS[table] ?? []) delete copy[col];
+  return copy;
+}
 
 export type SyncStatus = "idle" | "syncing" | "offline" | "error";
 
@@ -141,7 +156,12 @@ async function push(): Promise<string | undefined> {
       continue;
     }
 
-    const { error } = await supabase.from(table).upsert(rows.map(toRemote));
+    const upload = () => supabase.from(table).upsert(rows.map((r) => withoutOptionalColumns(table, toRemote(r))));
+    let { error } = await upload();
+    if (error && isMissingColumn(error) && OPTIONAL_COLUMNS[table] && !missingColumns.has(table)) {
+      missingColumns.add(table);
+      ({ error } = await upload());
+    }
     if (error && OPTIONAL_TABLES.has(table) && isMissingTable(error)) continue;
     if (error) throw error;
     await markClean(table, rows);

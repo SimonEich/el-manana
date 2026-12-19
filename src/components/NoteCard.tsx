@@ -3,7 +3,7 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useRef, useState } from "react";
 import { db, type Note, type NoteImage } from "@/lib/db";
-import { addImage, allTopics, deleteImage, deleteNote, ensureTopic, updateNote } from "@/lib/repo";
+import { addImage, allTopics, archiveNote, deleteImage, deleteNote, ensureTopic, updateNote } from "@/lib/repo";
 import { loadImageBlob } from "@/lib/sync";
 
 const SAVE_DELAY_MS = 500;
@@ -86,12 +86,15 @@ export default function NoteCard({ note }: { note: Note }) {
         <button
           type="button"
           onClick={() => {
-            if (content.trim() === "" || confirm("Notiz löschen?")) void deleteNote(note.id);
+            // Leere Notizen verschwinden ganz, alles andere kommt ins Archiv (Notizen → Archiv).
+            if (content.trim() === "" && !images?.length) void deleteNote(note.id);
+            else void archiveNote(note.id);
           }}
-          aria-label="Notiz löschen"
-          className="rounded-md px-2 py-1 text-xs text-neutral-400 hover:bg-neutral-100 hover:text-red-600 dark:hover:bg-neutral-800"
+          title="Ins Archiv (wiederherstellbar unter Notizen → Archiv)"
+          aria-label="Notiz archivieren"
+          className="rounded-md px-2 py-1 text-xs text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
         >
-          Löschen
+          {content.trim() === "" && !images?.length ? "Entfernen" : "Archivieren"}
         </button>
       </div>
 

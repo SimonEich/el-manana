@@ -4,7 +4,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useRef, useState } from "react";
 import { db, type Note, type NoteImage } from "@/lib/db";
 import { formatDayShort } from "@/lib/dates";
-import { allNotes, allTopics, deleteTopic, renameTopic } from "@/lib/repo";
+import { allNotes, allTopics, archiveNote, archivedNotes, deleteTopic, renameTopic, restoreNote } from "@/lib/repo";
 import { ImageThumb } from "./NoteCard";
 import { useDismiss } from "./useDismiss";
 
@@ -17,6 +17,8 @@ export default function NotesView({ onOpenDay }: { onOpenDay: (day: string) => v
   const images = useLiveQuery(async () => (await db.note_images.toArray()).filter((i) => !i.deleted_at), []);
   const [query, setQuery] = useState("");
   const [topicFilter, setTopicFilter] = useState<string | null>(null);
+  const archived = useLiveQuery(() => archivedNotes(), []);
+  const [showArchive, setShowArchive] = useState(false);
 
   if (!notes || !topics) return null;
 
@@ -51,6 +53,73 @@ export default function NotesView({ onOpenDay }: { onOpenDay: (day: string) => v
 
   const usedTopics = topics.filter((t) => notes.some((n) => n.topic_id === t.id));
 
+  const archiveToggle = (showArchive || (archived?.length ?? 0) > 0) && (
+    <button
+      type="button"
+      onClick={() => setShowArchive((v) => !v)}
+      className="self-start text-sm text-neutral-500 underline hover:text-neutral-800 dark:hover:text-neutral-200"
+    >
+      {showArchive ? "← Zurück zu den Notizen" : `🗄️ Archiv (${archived?.length ?? 0})`}
+    </button>
+  );
+
+  if (showArchive) {
+    const list = (archived ?? []).filter(
+      (n) => !q || n.content.toLowerCase().includes(q) || (topicName.get(n.topic_id ?? "") ?? "").toLowerCase().includes(q),
+    );
+    return (
+      <div className="flex flex-col gap-6">
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Archiv durchsuchen …"
+          aria-label="Archiv durchsuchen"
+          className="w-full rounded-xl border border-black/15 bg-white px-4 py-2.5 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-500/40 dark:border-white/15 dark:bg-neutral-900"
+        />
+        {archiveToggle}
+        <p className="-mt-3 text-xs text-neutral-500">Archivierte Notizen bleiben gespeichert und lassen sich jederzeit wiederherstellen.</p>
+        {list.length === 0 && <p className="text-sm text-neutral-400">Keine archivierten Notizen gefunden.</p>}
+        <div className="flex flex-col gap-3">
+          {list.map((n) => (
+            <article
+              key={n.id}
+              className="rounded-xl border border-dashed border-black/15 bg-white/60 p-3 dark:border-white/15 dark:bg-neutral-900/60"
+            >
+              <div className="mb-1 flex items-center gap-2 text-xs">
+                <span className="font-medium text-neutral-500">{formatDayShort(n.day)}</span>
+                {n.topic_id && topicName.has(n.topic_id) && (
+                  <span className="rounded-md bg-neutral-100 px-1.5 py-0.5 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300">
+                    {topicName.get(n.topic_id)}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void restoreNote(n.id)}
+                  className="ml-auto rounded-md px-2 py-1 font-medium text-orange-700 hover:bg-orange-500/10 dark:text-orange-400"
+                >
+                  Wiederherstellen
+                </button>
+              </div>
+              {n.content.trim() && (
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
+                  <Highlight text={n.content} query={q} />
+                </p>
+              )}
+              {imagesByNote.has(n.id) && (
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  {imagesByNote.get(n.id)!.map((img) => (
+                    <ImageThumb key={img.id} image={img} />
+                  ))}
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <input
@@ -61,6 +130,8 @@ export default function NotesView({ onOpenDay }: { onOpenDay: (day: string) => v
         aria-label="Notizen durchsuchen"
         className="w-full rounded-xl border border-black/15 bg-white px-4 py-2.5 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-500/40 dark:border-white/15 dark:bg-neutral-900"
       />
+
+      {archiveToggle}
 
       {usedTopics.length > 0 && (
         <div className="flex flex-wrap gap-2" role="group" aria-label="Nach Thema filtern">
@@ -101,13 +172,22 @@ export default function NotesView({ onOpenDay }: { onOpenDay: (day: string) => v
                 key={n.id}
                 className="rounded-xl border border-black/10 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-neutral-900"
               >
-                <button
-                  type="button"
-                  onClick={() => onOpenDay(n.day)}
-                  className="mb-1 text-xs font-medium text-orange-700 hover:underline dark:text-orange-400"
-                >
-                  {formatDayShort(n.day)} →
-                </button>
+                <div className="mb-1 flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => onOpenDay(n.day)}
+                    className="text-xs font-medium text-orange-700 hover:underline dark:text-orange-400"
+                  >
+                    {formatDayShort(n.day)} →
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void archiveNote(n.id)}
+                    className="ml-auto rounded-md px-2 py-0.5 text-xs text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+                  >
+                    Archivieren
+                  </button>
+                </div>
                 {n.content.trim() && (
                   <p className="whitespace-pre-wrap text-sm leading-relaxed">
                     <Highlight text={n.content} query={q} />

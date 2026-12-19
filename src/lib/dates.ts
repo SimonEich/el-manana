@@ -100,3 +100,12 @@ export function monthGrid(day: string): string[][] {
 export function formatMonth(day: string, withYear = true): string {
   return parseDay(day).toLocaleDateString("de-CH", withYear ? { month: "long", year: "numeric" } : { month: "long" });
 }
+
+/** ISO-Wochentag: 1 = Montag … 7 = Sonntag. */
+export function isoWeekday(day: string): number {
+  const d = parseDay(day).getDay();
+  return d === 0 ? 7 : d;
+}
+
+export const WEEKDAY_NAMES = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+export const WEEKDAY_SHORT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];

@@ -2,7 +2,8 @@
 
 import { use, useEffect, useState } from "react";
 import { browser } from "react-dom";
-import { setCurrentUser } from "@/lib/repo";
+import { useLiveQuery } from "dexie-react-hooks";
+import { applyTrainingPlan, getTrainingPlan, setCurrentUser } from "@/lib/repo";
 import { getSupabase } from "@/lib/supabase/client";
 import { supabaseConfigured } from "@/lib/supabase/env";
 import { clearLocalData, onSyncStatus, startSync, type SyncStatus } from "@/lib/sync";
@@ -112,6 +113,7 @@ export default function App() {
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-4 pb-16">
+      <PlanApplier />
       <header className="flex items-center justify-between gap-3 py-4">
         <h1 className="text-xl font-semibold tracking-tight">El Mañana</h1>
         <div className="flex items-center gap-3">
@@ -273,4 +275,13 @@ function writeLastUser(id: string | null) {
   } catch {
     // privater Modus o. Ä. – dann gibt es eben keinen Offline-Fallback
   }
+}
+
+/** Trägt wiederkehrende Trainings aus dem Wochenplan ein (beim Start und bei jeder Planänderung). */
+function PlanApplier() {
+  const plan = useLiveQuery(async () => JSON.stringify(await getTrainingPlan()), []);
+  useEffect(() => {
+    if (plan) void applyTrainingPlan();
+  }, [plan]);
+  return null;
 }

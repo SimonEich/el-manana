@@ -44,6 +44,8 @@ export interface Note extends SyncFields {
   topic_id: string | null;
   content: string;
   position: number;
+  /** gesetzt = archiviert (Notizen werden nicht gelöscht) */
+  archived_at?: string | null;
 }
 
 export interface NoteImage extends SyncFields {
@@ -68,6 +70,8 @@ export interface Workout extends SyncFields {
   done: boolean;
   exercises: Exercise[];
   note: string | null;
+  /** stammt aus dem Wochenplan (wird bei Planänderung angepasst) */
+  from_plan?: boolean;
 }
 
 /** Meditation eines Tages. */
@@ -85,6 +89,12 @@ export interface Location extends SyncFields {
   country: string;
 }
 
+/** Einstellung als Schlüssel/Wert (z. B. training_plan, calendars). */
+export interface Setting extends SyncFields {
+  key: string;
+  value: unknown;
+}
+
 /** Bilddaten lokal, damit Bilder offline angezeigt und später hochgeladen werden können. */
 export interface ImageBlob {
   id: string;
@@ -97,7 +107,7 @@ export interface Meta {
   value: string;
 }
 
-export const SYNC_TABLES = ["topics", "tasks", "notes", "note_images", "workouts", "meditations", "locations"] as const;
+export const SYNC_TABLES = ["topics", "tasks", "notes", "note_images", "workouts", "meditations", "locations", "user_settings"] as const;
 export type SyncTable = (typeof SYNC_TABLES)[number];
 
 export const db = new Dexie("el-manana") as Dexie & {
@@ -108,6 +118,7 @@ export const db = new Dexie("el-manana") as Dexie & {
   workouts: EntityTable<Workout, "id">;
   meditations: EntityTable<Meditation, "id">;
   locations: EntityTable<Location, "id">;
+  user_settings: EntityTable<Setting, "id">;
   image_blobs: EntityTable<ImageBlob, "id">;
   meta: EntityTable<Meta, "key">;
 };
@@ -133,10 +144,26 @@ db.version(4).stores({
   locations: "id, user_id, day, [user_id+day], dirty",
 });
 
+db.version(5).stores({
+  user_settings: "id, user_id, key, dirty",
+});
+
 export function nowIso(): string {
   return new Date().toISOString();
 }
 
 export function newId(): string {
   return crypto.randomUUID();
+}
+
+/**
+ * Immer gleiche UUID für denselben Text (z. B. Nutzer + Tag).
+ * So legen zwei Geräte für denselben Plan-Tag dieselbe Zeile an statt zwei.
+ */
+export async function stableId(text: string): Promise<string> {
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  hash[6] = (hash[6] & 0x0f) | 0x50; // Version 5
+  hash[8] = (hash[8] & 0x3f) | 0x80; // Variante
+  const hex = [...hash.slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }

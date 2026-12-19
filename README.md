@@ -87,3 +87,19 @@ Einmalig `supabase/migrations/0005_locations.sql` im Supabase-SQL-Editor ausfüh
 - Längere Aufenthalte: im Monatskalender über die Tage ziehen (am Handy kurz halten, dann ziehen) oder im Reiter Kalender auf **🌍** tippen. Der Zeitraum ist mit der angezeigten Woche oder dem Monat vorbelegt und frei änderbar (max. 400 Tage).
 - Flaggen erscheinen in Woche, Monat und Jahr. Die Jahresansicht zeigt einen Balken über das ganze Jahr: Tage pro Land, nicht eingetragene Tage bleiben leer.
 - Connector: `list_locations`, `set_location`.
+
+## Tagesabschluss, Wochenplan, Kalender, Notiz-Archiv
+
+Einmalig `supabase/migrations/0006_settings_archive_plan.sql` im Supabase-SQL-Editor ausführen.
+
+- **Tagesabschluss:** Ab 16 Uhr (und an vergangenen Tagen) erscheint bei offenen Aufgaben „🌙 Tag abschliessen“:
+  pro Aufgabe Erledigt / → Morgen / Nächster freier Tag / Backlog. Ist der Zieltag voll, kommt die Aufgabe auf den nächsten freien Werktag.
+  Heute zeigt „⏰ offene Aufgaben von früheren Tagen“ alles, was liegen geblieben ist.
+- **Wiederkehrende Trainings:** Auf der Trainingsseite „🔁 Jeden Montag wiederholen“. Die App trägt das Training für die nächsten 12 Wochen ein.
+  Selbst geänderte oder entfernte Tage bleiben, wie sie sind. Übersicht und Entfernen unter „Wochenplan“.
+- **Kalender einblenden:** Tagesseite → „📅 Termine aus Outlook oder Google einblenden“ → geheimen ICS-Link einfügen.
+  Termine erscheinen auf der Tagesseite und in der Woche (nur lesend). Der Link wird nur serverseitig abgerufen (`/api/calendar`).
+- **Notizen archivieren:** Notizen werden nicht mehr gelöscht, sondern archiviert (Notizen → 🗄️ Archiv → Wiederherstellen).
+  Nur komplett leere Notizen verschwinden ganz.
+- Connector: `get_training_plan`, `set_training_plan`; `get_week` enthält Termine; `search_notes` mit `archived: true` sucht im Archiv.
+

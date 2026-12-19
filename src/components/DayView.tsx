@@ -7,6 +7,8 @@ import { addNote, addTask, MAX_TASKS_PER_DAY, notesForDay, tasksForDay } from "@
 import NoteCard from "./NoteCard";
 import TaskRow from "./TaskRow";
 import CountryDialog, { LocationChip } from "./CountryDialog";
+import { DayCloseBanner } from "./DayClose";
+import { DayAgenda } from "./Calendar";
 import { MeditationButton } from "./MeditationPage";
 import { TrainingButton } from "./TrainingPage";
 
@@ -67,6 +69,14 @@ export default function DayView({
           ›
         </NavButton>
       </section>
+
+      {/* Tagesabschluss / Offenes von früheren Tagen */}
+      <div className="-mt-4 flex flex-col gap-2 empty:hidden">
+        <DayCloseBanner day={day} onGoTo={onDayChange} />
+      </div>
+
+      {/* Termine aus verbundenen Kalendern (nur lesend) */}
+      <DayAgenda day={day} />
 
       {/* 3 Main Tasks */}
       <section>

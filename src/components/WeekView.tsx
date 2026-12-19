@@ -7,6 +7,7 @@ import { addDays, formatDayShort, formatRange, isoWeek, isWeekend, today, weekDa
 import { moveTask, notesInRange, locationsBetween, meditationsBetween, scheduleOnFirstFreeDay, tasksInRange, toggleTask, workoutsBetween } from "@/lib/repo";
 import { trainingKind } from "@/lib/training";
 import { countryName, flag } from "@/lib/countries";
+import { eventsForDay, eventTime, useCalendarEvents } from "@/lib/calendar";
 
 /**
  * Wochenübersicht (KW): Tage Mo–So mit ihren Aufgaben, Bilanz der Woche
@@ -29,6 +30,7 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
   const workouts = useLiveQuery(() => workoutsBetween(from, to), [from, to]);
   const meditations = useLiveQuery(() => meditationsBetween(from, to), [from, to]);
   const locations = useLiveQuery(() => locationsBetween(from, to), [from, to]);
+  const calendar = useCalendarEvents(from, to);
   const leftovers = useLiveQuery(
     async () => (await tasksInRange(prevFrom, prevTo)).filter((t) => t.status === "open"),
     [prevFrom, prevTo],
@@ -137,6 +139,21 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
                     {dayTasks.length}/3{noteCount > 0 && ` · ${noteCount} ${noteCount === 1 ? "Notiz" : "Notizen"}`}
                   </span>
                 </div>
+                {eventsForDay(calendar.events, d).length > 0 && (
+                  <ul className="mb-1 flex flex-col gap-0.5 text-xs text-neutral-500">
+                    {eventsForDay(calendar.events, d)
+                      .slice(0, 4)
+                      .map((e, i) => (
+                        <li key={`${e.start}-${i}`} className="flex gap-2">
+                          <span className="shrink-0 whitespace-nowrap tabular-nums">📅 {eventTime(e, d)}</span>
+                          <span className="min-w-0 truncate">{e.title}</span>
+                        </li>
+                      ))}
+                    {eventsForDay(calendar.events, d).length > 4 && (
+                      <li>+ {eventsForDay(calendar.events, d).length - 4} weitere</li>
+                    )}
+                  </ul>
+                )}
                 {dayTasks.length === 0 ? (
                   <p className="text-sm text-neutral-400">{weekend ? "Wochenende" : "Nichts geplant"}</p>
                 ) : (

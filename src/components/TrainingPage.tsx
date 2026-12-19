@@ -3,8 +3,18 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import type { Exercise, Workout } from "@/lib/db";
-import { formatDayLong } from "@/lib/dates";
-import { canCheckOff, chooseWorkout, moveExercise, removeWorkout, setExercises, updateWorkout, workoutForDay } from "@/lib/repo";
+import { formatDayLong, isoWeekday, WEEKDAY_NAMES, WEEKDAY_SHORT } from "@/lib/dates";
+import {
+  canCheckOff,
+  chooseWorkout,
+  getTrainingPlan,
+  moveExercise,
+  removeWorkout,
+  setExercises,
+  setPlanDay,
+  updateWorkout,
+  workoutForDay,
+} from "@/lib/repo";
 import { TRAINING_KINDS, trainingKind, unitLabel } from "@/lib/training";
 
 /** Button auf der Tagesseite: leer = Training wählen, sonst Emoji; grün, wenn erledigt. */
@@ -80,7 +90,93 @@ export default function TrainingPage({ day, onBack }: { day: string; onBack: () 
       ) : (
         <WorkoutDetail workout={workout} onChange={() => setChoosing(true)} onRemoved={onBack} />
       )}
+      <WeekPlan />
     </div>
+  );
+}
+
+/** Übersicht des Wochenplans (wiederkehrende Trainings) mit Entfernen pro Wochentag. */
+function WeekPlan() {
+  const plan = useLiveQuery(() => getTrainingPlan(), []);
+  if (!plan || Object.keys(plan).length === 0) return null;
+  return (
+    <section className="rounded-2xl border border-neutral-200 p-4 dark:border-neutral-800">
+      <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-neutral-500">🔁 Wochenplan</h2>
+      <p className="mb-3 text-xs text-neutral-500">Wird automatisch für die nächsten 12 Wochen eingetragen.</p>
+      <ul className="grid grid-cols-7 gap-1 text-center text-xs">
+        {WEEKDAY_SHORT.map((label, i) => {
+          const entry = plan[String(i + 1)];
+          const kind = entry ? trainingKind(entry.kind) : null;
+          return (
+            <li key={label} className="flex flex-col items-center gap-1">
+              <span className="text-neutral-500">{label}</span>
+              <span
+                className={`flex h-10 w-full items-center justify-center rounded-lg text-xl ${
+                  kind ? "bg-orange-500/10" : "border border-dashed border-neutral-300 dark:border-neutral-700"
+                }`}
+                title={kind?.label}
+              >
+                {kind?.emoji ?? ""}
+              </span>
+              {kind && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (confirm(`${kind.label} am ${WEEKDAY_NAMES[i]} nicht mehr wiederholen?`)) void setPlanDay(i + 1, null);
+                  }}
+                  aria-label={`${WEEKDAY_NAMES[i]} aus dem Plan entfernen`}
+                  className="text-neutral-400 hover:text-red-600"
+                >
+                  ×
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** Schalter „Jeden Montag wiederholen“ für das Training des Tages. */
+function RepeatToggle({ workout }: { workout: Workout }) {
+  const plan = useLiveQuery(() => getTrainingPlan(), []);
+  if (!plan) return null;
+  const wd = isoWeekday(workout.day);
+  const entry = plan[String(wd)];
+  const active = entry?.kind === workout.kind;
+  const other = entry && !active ? trainingKind(entry.kind) : null;
+  const names = (list: Exercise[]) => JSON.stringify(list.map((e) => [e.name, e.unit]));
+  const exercisesDiffer = active && names(entry.exercises) !== names(workout.exercises ?? []);
+
+  return (
+    <section className="flex flex-col gap-1">
+      <label className="flex cursor-pointer items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={active}
+          onChange={(e) =>
+            void setPlanDay(wd, e.target.checked ? { kind: workout.kind, exercises: workout.exercises ?? [] } : null, workout.day)
+          }
+          className="h-5 w-5 accent-orange-600"
+        />
+        🔁 Jeden {WEEKDAY_NAMES[wd - 1]} wiederholen
+      </label>
+      {other && (
+        <p className="pl-7 text-xs text-neutral-500">
+          Im Wochenplan steht am {WEEKDAY_NAMES[wd - 1]} {other.emoji} {other.label}. Anhaken ersetzt das.
+        </p>
+      )}
+      {exercisesDiffer && (
+        <button
+          type="button"
+          onClick={() => void setPlanDay(wd, { kind: workout.kind, exercises: workout.exercises ?? [] }, workout.day)}
+          className="self-start pl-7 text-xs text-orange-700 underline dark:text-orange-400"
+        >
+          Übungen dieses Tages in den Plan übernehmen
+        </button>
+      )}
+    </section>
   );
 }
 
@@ -187,6 +283,8 @@ function WorkoutDetail({ workout, onChange, onRemoved }: { workout: Workout; onC
           {workout.done ? "Erledigt" : canCheckOff(workout.day) ? "Gemacht?" : "Geplant"}
         </label>
       </section>
+
+      <RepeatToggle workout={workout} />
 
       {/* Übungen */}
       {workout.kind !== "ruhetag" && (

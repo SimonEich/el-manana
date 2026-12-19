@@ -3,6 +3,8 @@ import { addDays, isoWeek, isWeekend, weekDays } from "@/lib/dates";
 import { getAdmin } from "@/lib/server/admin";
 import { defaultExercises, findTrainingKind, trainingKind } from "@/lib/training";
 import { countryName, findCountry, flag } from "@/lib/countries";
+import { eventsByDay, loadEvents, type CalendarSource } from "@/lib/server/calendar";
+import { createHash } from "node:crypto";
 
 /**
  * Datenzugriff für die KI-Werkzeuge. Jede Funktion arbeitet für genau einen Nutzer
@@ -58,7 +60,7 @@ export class Ctx {
     return getAdmin();
   }
 
-  async log(entity: "tasks" | "notes" | "topics" | "workouts" | "meditations" | "locations", entityId: string, before: unknown, after: unknown, summary: string) {
+  async log(entity: "tasks" | "notes" | "topics" | "workouts" | "meditations" | "locations" | "user_settings", entityId: string, before: unknown, after: unknown, summary: string) {
     this.changes++;
     const { error } = await this.db.from("change_log").insert({
       user_id: this.userId,
@@ -148,6 +150,7 @@ export async function week(ctx: Ctx, day: string) {
   const trainings = await workoutsBetween(ctx, days[0], days[6]).catch(() => [] as WorkoutRow[]);
   const meditated = await meditationsBetween(ctx, days[0], days[6]).catch(() => [] as MeditationRow[]);
   const places = await locationsBetween(ctx, days[0], days[6]).catch(() => [] as LocationRow[]);
+  const termine = await calendarByDay(ctx, days);
   return {
     kw: isoWeek(day),
     von: days[0],
@@ -167,6 +170,7 @@ export async function week(ctx: Ctx, day: string) {
           const l = places.find((x) => x.day === d);
           return l ? `${flag(l.country)} ${countryName(l.country)}` : null;
         })(),
+        termine: termine?.get(d) ?? undefined,
         meditiert: (() => {
           const m = meditated.find((x) => x.day === d);
           return m?.done ? (m.minutes ? `ja, ${m.minutes} Min.` : "ja") : false;
@@ -208,20 +212,22 @@ export async function freeSlots(ctx: Ctx, from: string, to: string, includeWeeke
 
 export async function searchNotes(
   ctx: Ctx,
-  opts: { query?: string; topic?: string; from?: string; to?: string; limit: number },
+  opts: { query?: string; topic?: string; from?: string; to?: string; limit: number; archived?: boolean },
 ) {
   const names = await topicNames(ctx);
   let q = ctx.db
     .from("notes")
-    .select("id, day, topic_id, content")
+    .select("*")
     .eq("user_id", ctx.userId)
     .is("deleted_at", null)
     .order("day", { ascending: false })
-    .limit(500);
+    .limit(1000);
   if (opts.from) q = q.gte("day", opts.from);
   if (opts.to) q = q.lte("day", opts.to);
-  const { data, error } = await q;
+  const { data: rows, error } = await q;
   if (error) throw error;
+  // archivierte Notizen nur auf Wunsch
+  const data = (rows as (NoteRow & { archived_at?: string | null })[]).filter((n) => Boolean(opts.archived) === Boolean(n.archived_at));
 
   const needle = opts.query?.trim().toLowerCase();
   const topic = opts.topic?.trim().toLowerCase();
@@ -460,6 +466,9 @@ export async function setWorkout(
     row.done = false;
   }
   if (changes.exercises) row.exercises = changes.exercises;
+  if ("from_plan" in row && (changes.exercises || changes.note !== undefined || (kindKey && kindKey !== before?.kind))) {
+    (row as WorkoutRow & { from_plan?: boolean }).from_plan = false;
+  }
   if (changes.done && day > todayIn()) throw new Error("Ein Training kann erst an dem Tag selbst als erledigt markiert werden.");
   if (changes.done !== undefined) row.done = changes.done;
   if (changes.note !== undefined) row.note = changes.note?.trim() || null;
@@ -477,7 +486,7 @@ export async function deleteWorkout(ctx: Ctx, day: string) {
   if (!before) return { hinweis: `Am ${day} ist kein Training eingetragen.` };
   const { data, error } = await ctx.db
     .from("workouts")
-    .update({ deleted_at: now(), updated_at: now() })
+    .update({ deleted_at: now(), updated_at: now(), ...("from_plan" in before ? { from_plan: false } : {}) })
     .eq("user_id", ctx.userId)
     .eq("id", before.id)
     .select("*")
@@ -630,6 +639,129 @@ export async function setLocations(ctx: Ctx, from: string, to: string, country: 
     if (logError) throw logError;
   }
   return { von: from, bis: to, land: code ? `${flag(code)} ${countryName(code)}` : null, geaenderte_tage: rows.length };
+}
+
+// ---------------------------------------------------------------------------
+// Einstellungen, Kalender, Trainings-Wochenplan
+// ---------------------------------------------------------------------------
+
+/** Gleiche UUID wie in der App (src/lib/db.ts → stableId). */
+function stableId(text: string): string {
+  const hash = createHash("sha256").update(text).digest();
+  hash[6] = (hash[6] & 0x0f) | 0x50;
+  hash[8] = (hash[8] & 0x3f) | 0x80;
+  const hex = hash.subarray(0, 16).toString("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
+}
+
+async function getSettingValue<T>(ctx: Ctx, key: string): Promise<T | null> {
+  const { data, error } = await ctx.db
+    .from("user_settings")
+    .select("value, updated_at")
+    .eq("user_id", ctx.userId)
+    .eq("key", key)
+    .is("deleted_at", null)
+    .order("updated_at", { ascending: false })
+    .limit(1);
+  if (error?.code === "PGRST205" || error?.code === "42P01") {
+    throw new Error("Einstellungen sind noch nicht eingerichtet: supabase/migrations/0006_settings_archive_plan.sql in Supabase ausführen.");
+  }
+  if (error) throw error;
+  return (data?.[0]?.value as T) ?? null;
+}
+
+/** Termine pro Tag aus den verbundenen Kalendern (null, wenn keine verbunden oder Fehler). */
+async function calendarByDay(ctx: Ctx, days: string[]) {
+  try {
+    const sources = (await getSettingValue<{ sources?: CalendarSource[] }>(ctx, "calendars"))?.sources ?? [];
+    if (sources.length === 0) return null;
+    const { events } = await loadEvents(sources.slice(0, 5), days[0], days[days.length - 1]);
+    return eventsByDay(events, days);
+  } catch {
+    return null;
+  }
+}
+
+type PlanEntry = { kind: string; exercises: WorkoutRow["exercises"] };
+type TrainingPlan = Partial<Record<string, PlanEntry>>;
+const WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+const PLAN_WEEKS = 12;
+
+function isoWeekdayOf(day: string): number {
+  const d = new Date(`${day}T12:00:00Z`).getUTCDay();
+  return d === 0 ? 7 : d;
+}
+
+export async function getTrainingPlan(ctx: Ctx) {
+  const plan = (await getSettingValue<TrainingPlan>(ctx, "training_plan")) ?? {};
+  return {
+    wochenplan: WEEKDAYS.map((name, i) => {
+      const e = plan[String(i + 1)];
+      return { wochentag: name, training: e ? `${trainingKind(e.kind).emoji} ${trainingKind(e.kind).label}` : null };
+    }),
+    hinweis: "Plan-Trainings werden für die nächsten 12 Wochen automatisch eingetragen.",
+  };
+}
+
+/** Wochentag im Plan setzen (kind = null entfernt ihn) und die nächsten Wochen anpassen. */
+export async function setTrainingPlanDay(ctx: Ctx, weekday: number, kind: string | null) {
+  const before = (await getSettingValue<TrainingPlan>(ctx, "training_plan")) ?? {};
+  const plan: TrainingPlan = { ...before };
+  const key = kind ? (findTrainingKind(kind)?.key ?? kind.trim()) : null;
+  if (key) plan[String(weekday)] = { kind: key, exercises: defaultExercises(key) };
+  else delete plan[String(weekday)];
+
+  const stamp = now();
+  const settingId = stableId(`${ctx.userId}:setting:training_plan`);
+  const { data: oldRows } = await ctx.db.from("user_settings").select("*").eq("id", settingId).limit(1);
+  const settingRow = { id: settingId, user_id: ctx.userId, key: "training_plan", value: plan, updated_at: stamp, deleted_at: null };
+  const { error } = await ctx.db.from("user_settings").upsert(settingRow);
+  if (error) throw error;
+  const oldRow = oldRows?.[0] ? { ...oldRows[0] } : null;
+  if (oldRow) delete oldRow.synced_at;
+  await ctx.log("user_settings", settingId, oldRow, settingRow, `Wochenplan ${WEEKDAYS[weekday - 1]}`);
+
+  // künftige Tage anpassen (wie in der App)
+  const t = todayIn();
+  const from = addDays(t, 1);
+  const to = addDays(t, PLAN_WEEKS * 7 - 1);
+  const { data: rows, error: readError } = await ctx.db
+    .from("workouts")
+    .select("*")
+    .eq("user_id", ctx.userId)
+    .gte("day", t)
+    .lte("day", to);
+  if (readError) throw readError;
+  const all = rows as (WorkoutRow & { from_plan?: boolean })[];
+  const live = new Set(all.filter((w) => !w.deleted_at).map((w) => w.day));
+  const byStableId = new Map(all.map((w) => [w.id, w]));
+  const changes: Record<string, unknown>[] = [];
+  for (const w of all) {
+    if (w.deleted_at || !w.from_plan || w.done || w.day < from || isoWeekdayOf(w.day) !== weekday) continue;
+    changes.push(key ? { ...w, kind: key, exercises: defaultExercises(key), updated_at: stamp } : { ...w, deleted_at: stamp, updated_at: stamp });
+  }
+  if (key) {
+    for (let d = from; d <= to; d = addDays(d, 1)) {
+      if (isoWeekdayOf(d) !== weekday || live.has(d)) continue;
+      const id = stableId(`${ctx.userId}:plan:${d}`);
+      const old = byStableId.get(id);
+      if (old && !old.from_plan) continue; // vom Nutzer entfernt
+      changes.push({ id, user_id: ctx.userId, day: d, kind: key, done: false, exercises: defaultExercises(key), note: null, from_plan: true, updated_at: stamp, deleted_at: null });
+    }
+  }
+  for (const c of changes) delete c.synced_at;
+  if (changes.length) {
+    const { error: upError } = await ctx.db.from("workouts").upsert(changes);
+    if (upError) throw upError;
+    const byId = new Map(all.map((w) => [w.id, w]));
+    for (const c of changes) {
+      const old = byId.get(c.id as string);
+      const oldClean = old ? { ...old } : null;
+      if (oldClean) delete (oldClean as Record<string, unknown>).synced_at;
+      await ctx.log("workouts", c.id as string, oldClean, c, `Plan-Training ${c.day as string}`);
+    }
+  }
+  return { ...(await getTrainingPlan(ctx)), angepasste_tage: changes.length };
 }
 
 // ---------------------------------------------------------------------------
