@@ -7,6 +7,7 @@ import { addMonths, formatMonth, monthEnd, monthGrid, monthStart, parseDay, toda
 import { countryName, flag } from "@/lib/countries";
 import { locationsBetween, meditationsBetween, projectItemsBetween, tasksInRange, workoutsBetween } from "@/lib/repo";
 import { trainingKind, workoutEmoji } from "@/lib/training";
+import { formatHeight, useSurf, wavelength, type SurfDay } from "@/lib/surf";
 import { ITEM_EMOJI } from "./ProjectsView";
 import CountryDialog from "./CountryDialog";
 import WeekView from "./WeekView";
@@ -214,6 +215,7 @@ function MonthView({
   const from = monthStart(day);
   const to = monthEnd(day);
   const data = useRange(from, to);
+  const surf = useSurf();
   const t = today();
   const isCurrent = t >= from && t <= to;
   const { gridRef, selection, dialog, closeDialog, onPointerDown, consumeClick } = useRangeSelect();
@@ -256,6 +258,7 @@ function MonthView({
                   workout={workout}
                   meditated={meditated}
                   milestones={data?.milestones.get(d)}
+                  surf={surf?.days[d]}
                   selected={Boolean(selection && d >= selection.from && d <= selection.to)}
                   onOpen={() => !consumeClick() && onOpenDay(d)}
                 />
@@ -281,9 +284,11 @@ function DayCell({
   meditated,
   country,
   milestones,
+  surf,
   selected,
   onOpen,
 }: {
+  surf?: SurfDay;
   milestones?: { milestone: boolean; title: string }[];
   country?: string;
   selected: boolean;
@@ -305,6 +310,7 @@ function DayCell({
     meditated ? "meditiert" : null,
     country ? countryName(country) : null,
     ...(milestones ?? []).map((m) => m.title),
+    surf ? `Wellen bis ${formatHeight(surf.height)}${surf.period ? `, ${Math.round(surf.period)} s Periode, Abstand ca. ${wavelength(surf.period)} m` : ""}` : null,
   ]
     .filter(Boolean)
     .join(", ");
@@ -343,6 +349,11 @@ function DayCell({
           </span>
         )}
       </span>
+      {surf && (
+        <span className="text-[10px] leading-none whitespace-nowrap tabular-nums text-sky-700 dark:text-sky-300">
+          🌊{surf.height.toLocaleString("de-CH", { maximumFractionDigits: 1 })}
+        </span>
+      )}
       <span className="flex h-2 items-center gap-0.5">
         {Array.from({ length: tasks.length }, (_, i) => (
           <span
@@ -368,7 +379,7 @@ function Legend() {
       <span className="flex items-center gap-1">
         <span className="h-1.5 w-1.5 rounded-full bg-green-500" /> meditiert
       </span>
-      <span>🏁 Meilenstein · 📌 Projekttermin</span>
+      <span>🏁 Meilenstein · 📌 Projekttermin · 🌊 Wellenhöhe in m</span>
       <span>Emoji blass = Training geplant / ausgelassen</span>
     </div>
   );

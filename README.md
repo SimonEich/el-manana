@@ -116,7 +116,15 @@ Einmalig `supabase/migrations/0007_projects.sql` im Supabase-SQL-Editor ausführ
 
 ## Wetter
 
-Neben dem App-Namen steht das Wetter am aktuellen Standort für Morgen (8 Uhr), Mittag (13), Abend (18) und Nacht (22), jeweils mit Emoji und Temperatur.
+Neben dem App-Namen steht das Wetter am aktuellen Standort für Nacht (3 Uhr) 🌃, Morgen (8) 🌅, Mittag (13) 🕛, Abend (18) 🌇 und Nacht (23) 🌃, jeweils mit Wetter-Emoji und Temperatur.
 Beim ersten Mal auf „🌦️ Wetter“ tippen und den Standort erlauben. Die Daten kommen von [Open-Meteo](https://open-meteo.com) (kostenlos, ohne Schlüssel).
-Der Standort wird auf etwa 1 km gerundet, nur vom Browser an Open-Meteo geschickt und nicht gespeichert. Die Vorhersage wird 30 Minuten zwischengespeichert. Antippen aktualisiert sie.
+Der Standort wird auf etwa 1 km gerundet, nur vom Browser an Open-Meteo geschickt und nur lokal auf dem Gerät gemerkt (nicht auf dem Server). Die Vorhersage wird 30 Minuten zwischengespeichert. Antippen aktualisiert sie.
+
+## Wellen (Surf-Forecast)
+
+Ist das Meer höchstens 100 km entfernt, zeigt der Kalender für die nächsten 7 Tage die maximale Wellenhöhe am nächsten Meerpunkt.
+In der Woche steht z. B. `🌊 1.2 m · ↔ 225 m`. Die zweite Zahl ist der Abstand zwischen den Wellen, berechnet aus der Periode mit L ≈ 1,56 · T². Im Monat steht `🌊1.2`.
+Wenn du darüberfährst oder den Finger darauf hältst, siehst du die Periode in Sekunden und die Entfernung zum Meerpunkt. Weiter weg vom Meer erscheint nichts.
+Die Daten kommen von der Open-Meteo Marine API (kostenlos). Es wird nur abgefragt, wenn der Standort fürs Wetter schon erlaubt ist.
+Die Ergebnisse werden zwischengespeichert: am Meer 3 Stunden, im Landesinneren 24 Stunden.
 

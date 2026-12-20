@@ -8,6 +8,7 @@ import { moveTask, notesInRange, locationsBetween, meditationsBetween, projectIt
 import { trainingKind, workoutEmoji } from "@/lib/training";
 import { countryName, flag } from "@/lib/countries";
 import { useCalendarEvents } from "@/lib/calendar";
+import { formatHeight, useSurf, wavelength } from "@/lib/surf";
 import { agendaRows } from "./Calendar";
 
 /**
@@ -32,6 +33,7 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
   const meditations = useLiveQuery(() => meditationsBetween(from, to), [from, to]);
   const locations = useLiveQuery(() => locationsBetween(from, to), [from, to]);
   const calendar = useCalendarEvents(from, to);
+  const surf = useSurf();
   const projectItems = useLiveQuery(() => projectItemsBetween(from, to), [from, to]);
   const leftovers = useLiveQuery(
     async () => (await tasksInRange(prevFrom, prevTo)).filter((t) => t.status === "open"),
@@ -121,6 +123,17 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
                     {isToday && <span className="ml-2 text-xs font-medium text-orange-600">Heute</span>}
                   </button>
                   <span className="ml-auto flex items-center gap-1">
+                    {surf?.days[d] && (
+                      <span
+                        title={`Wellen bis ${formatHeight(surf.days[d].height)}${
+                          surf.days[d].period ? `, Periode ${Math.round(surf.days[d].period!)} s (Abstand ca. ${wavelength(surf.days[d].period!)} m)` : ""
+                        } · Meerpunkt ${surf.km} km entfernt`}
+                        className="whitespace-nowrap rounded-full bg-sky-500/15 px-2 py-0.5 text-xs tabular-nums text-sky-800 dark:text-sky-300"
+                      >
+                        🌊 {formatHeight(surf.days[d].height)}
+                        {surf.days[d].period && <> · ↔ {wavelength(surf.days[d].period!)} m</>}
+                      </span>
+                    )}
                     {training && workout && (
                       <TrainingBadge
                         emoji={workoutEmoji(workout!)}

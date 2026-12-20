@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useState } from "react";
+import { currentPosition, geoPermission } from "@/lib/geo";
 
 /**
  * Wetter am aktuellen Standort: 4 Tageszeiten mit Emoji und Temperatur.
@@ -8,18 +9,22 @@ import { useEffect, useEffectEvent, useState } from "react";
  * und nur an Open-Meteo geschickt, nicht an unseren Server.
  */
 
+/** Tageszeiten mit kleinem Symbol, damit man sie ohne Beschriftung erkennt. */
 const SLOTS = [
-  { label: "Morgen", hour: 8 },
-  { label: "Mittag", hour: 13 },
-  { label: "Abend", hour: 18 },
-  { label: "Nacht", hour: 22 },
+  { label: "Nacht", icon: "🌃", hour: 3 },
+  { label: "Morgen", icon: "🌅", hour: 8 },
+  { label: "Mittag", icon: "🕛", hour: 13 },
+  { label: "Abend", icon: "🌇", hour: 18 },
+  { label: "Nacht", icon: "🌃", hour: 23 },
 ] as const;
 
-const STORE = "el-manana-weather";
+const STORE = "el-manana-weather-v2";
 const MAX_AGE = 30 * 60 * 1000;
 
 interface Slot {
   label: string;
+  icon: string;
+  hour: number;
   emoji: string;
   temp: number;
   text: string;
@@ -58,16 +63,8 @@ function readCache(): Cached | null {
   }
 }
 
-function position(): Promise<GeolocationPosition> {
-  return new Promise((resolve, reject) =>
-    navigator.geolocation.getCurrentPosition(resolve, reject, { maximumAge: 60 * 60 * 1000, timeout: 15000 }),
-  );
-}
-
 async function load(): Promise<Cached> {
-  const pos = await position();
-  const lat = pos.coords.latitude.toFixed(2);
-  const lon = pos.coords.longitude.toFixed(2);
+  const { lat, lon } = await currentPosition();
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
     `&hourly=temperature_2m,weather_code,is_day&timezone=auto&forecast_days=1`;
@@ -77,10 +74,10 @@ async function load(): Promise<Cached> {
     hourly: { time: string[]; temperature_2m: number[]; weather_code: number[]; is_day: number[] };
   };
   const h = json.hourly;
-  const slots = SLOTS.map(({ label, hour }) => {
+  const slots = SLOTS.map(({ label, icon, hour }) => {
     const i = h.time.findIndex((t) => Number(t.slice(11, 13)) === hour);
     const { emoji, text } = describe(h.weather_code[i], h.is_day[i] === 0);
-    return { label, emoji, temp: Math.round(h.temperature_2m[i]), text };
+    return { label, icon, hour, emoji, temp: Math.round(h.temperature_2m[i]), text };
   });
   const data = { at: Date.now(), day: localDay(), slots };
   localStorage.setItem(STORE, JSON.stringify(data));
@@ -94,12 +91,12 @@ export default function Weather() {
   async function refresh(fromClick: boolean) {
     const cached = readCache();
     if (cached && Date.now() - cached.at < MAX_AGE && !fromClick) return;
-    if (!("geolocation" in navigator)) return;
     // Ohne erteilte Erlaubnis nicht ungefragt nachfragen: erst nach Tipp auf den Knopf.
     if (!fromClick) {
-      const perm = await navigator.permissions?.query({ name: "geolocation" }).catch(() => null);
-      if (perm && perm.state !== "granted") {
-        if (!cached) setState(perm.state === "denied" ? "denied" : "ask");
+      const perm = await geoPermission();
+      if (perm === "unsupported") return;
+      if (perm !== "granted") {
+        if (!cached) setState(perm === "denied" ? "denied" : "ask");
         return;
       }
     }
@@ -135,17 +132,20 @@ export default function Weather() {
     );
   }
 
-  const summary = data.slots.map((s) => `${s.label}: ${s.temp}° ${s.text}`).join(", ");
+  const summary = data.slots.map((s) => `${s.label} (${s.hour} Uhr): ${s.temp}° ${s.text}`).join(", ");
   return (
     <button
       type="button"
       onClick={() => void refresh(true)}
       title={`${summary} – tippen zum Aktualisieren`}
       aria-label={`Wetter heute. ${summary}`}
-      className="flex items-center gap-1.5 rounded-lg px-1 text-xs tabular-nums text-neutral-600 hover:bg-neutral-200/60 sm:gap-2.5 dark:text-neutral-300 dark:hover:bg-neutral-800"
+      className="flex items-center gap-1 rounded-lg px-1 text-xs tabular-nums text-neutral-600 hover:bg-neutral-200/60 sm:gap-2 dark:text-neutral-300 dark:hover:bg-neutral-800"
     >
       {data.slots.map((s) => (
-        <span key={s.label} className="flex flex-col items-center leading-tight sm:flex-row sm:gap-0.5">
+        <span key={s.hour} className="flex flex-col items-center leading-tight">
+          <span aria-hidden className="text-[9px] leading-none opacity-70" title={s.label}>
+            {s.icon}
+          </span>
           <span aria-hidden className="text-base leading-none">
             {s.emoji}
           </span>
