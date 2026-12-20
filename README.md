@@ -114,3 +114,9 @@ Einmalig `supabase/migrations/0007_projects.sql` im Supabase-SQL-Editor ausführ
 - **Handy:** Die Reiter oben zeigen nur Emojis (☀️ 📅 📁 📝 📥).
 - Connector: `list_projects`, `get_project`, `create_project`, `update_project`, `add_project_item`, `update_project_item`, `assign_project`. `create_task` und `add_note` nehmen `project_id`.
 
+## Wetter
+
+Neben dem App-Namen steht das Wetter am aktuellen Standort für Morgen (8 Uhr), Mittag (13), Abend (18) und Nacht (22), jeweils mit Emoji und Temperatur.
+Beim ersten Mal auf „🌦️ Wetter“ tippen und den Standort erlauben. Die Daten kommen von [Open-Meteo](https://open-meteo.com) (kostenlos, ohne Schlüssel).
+Der Standort wird auf etwa 1 km gerundet, nur vom Browser an Open-Meteo geschickt und nicht gespeichert. Die Vorhersage wird 30 Minuten zwischengespeichert. Antippen aktualisiert sie.
+
