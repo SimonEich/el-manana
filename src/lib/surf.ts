@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { currentPosition, distanceKm, geoPermission, lastPosition, type Pos } from "./geo";
 
 /**
- * Wellen-Forecast für die nächsten 7 Tage am nächstgelegenen Meerpunkt (max. 100 km).
+ * Wellen-Forecast für die nächsten Tage (soweit Daten, bis 16) am nächstgelegenen Meerpunkt (max. 100 km).
  * Daten: Open-Meteo Marine (kostenlos, ohne Schlüssel). Im Landesinneren gibt es keine Anzeige.
  */
 
@@ -63,7 +63,7 @@ async function load(pos: Pos): Promise<Surf> {
   const pts = candidates(pos);
   const url =
     `https://marine-api.open-meteo.com/v1/marine?latitude=${pts.map((p) => p.lat).join(",")}` +
-    `&longitude=${pts.map((p) => p.lon).join(",")}&daily=wave_height_max,wave_period_max&timezone=auto&forecast_days=7`;
+    `&longitude=${pts.map((p) => p.lon).join(",")}&daily=wave_height_max,wave_period_max&timezone=auto&forecast_days=16`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Wellen nicht erreichbar (HTTP ${res.status})`);
   const json = (await res.json()) as {

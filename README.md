@@ -125,6 +125,7 @@ Der Standort wird auf etwa 1 km gerundet, nur vom Browser an Open-Meteo geschick
 Ist das Meer höchstens 100 km entfernt, zeigt der Kalender für die nächsten 7 Tage die maximale Wellenhöhe am nächsten Meerpunkt.
 In der Woche steht z. B. `🌊 1.2 m · ↔ 225 m`. Die zweite Zahl ist der Abstand zwischen den Wellen, berechnet aus der Periode mit L ≈ 1,56 · T². Im Monat steht `🌊1.2`.
 Wenn du darüberfährst oder den Finger darauf hältst, siehst du die Periode in Sekunden und die Entfernung zum Meerpunkt. Weiter weg vom Meer erscheint nichts.
+In der Tagesansicht erscheinen die Wellen zusätzlich unter dem Wetter (Höhe, Abstand, Periode, Entfernung zum Meer), soweit der Forecast reicht (meist rund 9 Tage).
 Die Daten kommen von der Open-Meteo Marine API (kostenlos). Es wird nur abgefragt, wenn der Standort fürs Wetter schon erlaubt ist.
 Die Ergebnisse werden zwischengespeichert: am Meer 3 Stunden, im Landesinneren 24 Stunden.
 

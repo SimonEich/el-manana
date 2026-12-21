@@ -2,6 +2,7 @@
 
 import { useEffect, useEffectEvent, useState } from "react";
 import { currentPosition, geoPermission } from "@/lib/geo";
+import { formatHeight, useSurf, wavelength } from "@/lib/surf";
 
 /**
  * Wetter am aktuellen Standort für den gewählten Tag: 5 Tageszeiten mit Emoji und Temperatur.
@@ -98,6 +99,7 @@ async function load(): Promise<Cached> {
 export default function Weather({ day }: { day: string }) {
   const [data, setData] = useState<Cached | null>(readCache);
   const [state, setState] = useState<"idle" | "ask" | "denied">("idle");
+  const surf = useSurf();
 
   async function refresh(fromClick: boolean) {
     const cached = readCache();
@@ -149,7 +151,14 @@ export default function Weather({ day }: { day: string }) {
   // Ausserhalb der Vorhersage (zu weit weg oder zu lange her): nichts anzeigen.
   if (!slots) return null;
 
-  const summary = slots.map((s) => `${s.label} (${s.hour} Uhr): ${s.temp}° ${s.text}`).join(", ");
+  const wave = surf?.days[day];
+  const waveText = wave
+    ? `Wellen bis ${formatHeight(wave.height)}` +
+      (wave.period ? `, Periode ${Math.round(wave.period)} s, Abstand ca. ${wavelength(wave.period)} m` : "") +
+      `, Meerpunkt ${surf!.km} km entfernt`
+    : "";
+  const summary =
+    slots.map((s) => `${s.label} (${s.hour} Uhr): ${s.temp}° ${s.text}`).join(", ") + (wave ? `. ${waveText}` : "");
   return (
     <button
       type="button"
@@ -169,6 +178,17 @@ export default function Weather({ day }: { day: string }) {
           <span>{s.temp}°</span>
         </span>
       ))}
+      {wave && (
+        <span className="col-span-5 mt-2 border-t border-neutral-200 pt-1.5 text-xs text-sky-700 dark:border-neutral-800 dark:text-sky-400">
+          🌊 {formatHeight(wave.height)}
+          {wave.period && (
+            <>
+              {" "}· ↔ {wavelength(wave.period)} m · {Math.round(wave.period)} s
+            </>
+          )}
+          <span className="text-neutral-500"> · Meer {surf!.km} km</span>
+        </span>
+      )}
     </button>
   );
 }
