@@ -101,6 +101,9 @@ Einmalig `supabase/migrations/0006_settings_archive_plan.sql` im Supabase-SQL-Ed
   Termine erscheinen auf der Tagesseite und in der Woche (nur lesend). Der Link wird nur serverseitig abgerufen (`/api/calendar`).
 - **Notizen archivieren:** Notizen werden nicht mehr gelöscht, sondern archiviert (Notizen → 🗄️ Archiv → Wiederherstellen).
   Nur komplett leere Notizen verschwinden ganz.
+- **Notizen bearbeiten und verschieben:** In der Notizansicht „✏️ Bearbeiten“ (oder Doppelklick auf den Text) öffnet die Notiz zum Bearbeiten.
+  Über das 📅-Datum neben dem Thema hängst du eine Notiz an einen anderen Tag (auch in der Tagesansicht).
+  Der Connector kann Notizen mit `update_note` ändern, ergänzen, verschieben und archivieren.
 - Connector: `get_training_plan`, `set_training_plan`; `get_week` enthält Termine; `search_notes` mit `archived: true` sucht im Archiv.
 
 ## Projekte, Meilensteine, eigenes Trainings-Emoji

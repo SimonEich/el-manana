@@ -209,6 +209,12 @@ export async function updateNote(id: string, changes: Partial<Pick<Note, "conten
   requestSync();
 }
 
+/** Notiz an einen anderen Tag hängen (dort ans Ende). */
+export async function moveNote(id: string, day: string) {
+  await db.notes.update(id, { day, position: Date.now(), ...stamp() });
+  requestSync();
+}
+
 /** Notiz ins Archiv legen (Inhalt und Bilder bleiben erhalten). */
 export async function archiveNote(id: string) {
   await db.notes.update(id, { archived_at: nowIso(), ...stamp() });

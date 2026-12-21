@@ -3,12 +3,23 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useEffect, useRef, useState } from "react";
 import { db, type Note, type NoteImage } from "@/lib/db";
-import { addImage, allProjects, allTopics, archiveNote, deleteImage, deleteNote, ensureTopic, setNoteProject, updateNote } from "@/lib/repo";
+import { addImage, allProjects, allTopics, archiveNote, deleteImage, deleteNote, ensureTopic, moveNote, setNoteProject, updateNote } from "@/lib/repo";
+import { formatDayShort } from "@/lib/dates";
 import { loadImageBlob } from "@/lib/sync";
 
 const SAVE_DELAY_MS = 500;
 
-export default function NoteCard({ note }: { note: Note }) {
+export default function NoteCard({
+  note,
+  autoFocus = false,
+  onDone,
+}: {
+  note: Note;
+  /** Textfeld gleich fokussieren (Bearbeiten aus der Notizansicht). */
+  autoFocus?: boolean;
+  /** Zeigt „Fertig“ (Notizansicht). */
+  onDone?: () => void;
+}) {
   const topics = useLiveQuery(() => allTopics(), []);
   const images = useLiveQuery(
     async () => (await db.note_images.where("note_id").equals(note.id).toArray()).filter((i) => !i.deleted_at),
@@ -22,6 +33,15 @@ export default function NoteCard({ note }: { note: Note }) {
   const [prevContent, setPrevContent] = useState(note.content);
   const [editing, setEditing] = useState(false);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+
+  // Beim Bearbeiten aus der Notizansicht: Cursor ans Textende.
+  useEffect(() => {
+    const el = textRef.current;
+    if (!autoFocus || !el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, [autoFocus]);
 
   // Änderungen von anderen Geräten übernehmen – aber nicht, während hier getippt wird.
   if (topicName !== prevTopicName) {
@@ -84,6 +104,7 @@ export default function NoteCard({ note }: { note: Note }) {
           ))}
         </datalist>
         <ProjectSelect noteId={note.id} projectId={note.project_id ?? null} />
+        <MoveDay noteId={note.id} day={note.day} onMoved={() => flushContent()} />
         <button
           type="button"
           onClick={() => {
@@ -97,6 +118,18 @@ export default function NoteCard({ note }: { note: Note }) {
         >
           {content.trim() === "" && !images?.length ? "Entfernen" : "Archivieren"}
         </button>
+        {onDone && (
+          <button
+            type="button"
+            onClick={() => {
+              flushContent();
+              onDone();
+            }}
+            className="rounded-md bg-orange-600 px-2 py-1 text-xs font-medium text-white hover:bg-orange-700"
+          >
+            Fertig
+          </button>
+        )}
       </div>
 
       <textarea
@@ -105,6 +138,7 @@ export default function NoteCard({ note }: { note: Note }) {
         onFocus={() => setEditing(true)}
         onBlur={flushContent}
         onPaste={onPaste}
+        ref={textRef}
         placeholder="Notiz … (Bilder mit Cmd+V einfügen)"
         rows={3}
         className="block min-h-20 w-full resize-none bg-transparent leading-relaxed [field-sizing:content] placeholder:text-neutral-400 focus:outline-none"
@@ -157,6 +191,29 @@ export function ImageThumb({ image }: { image: NoteImage }) {
         ✕
       </button>
     </div>
+  );
+}
+
+/** Notiz auf einen anderen Tag verschieben (Datum wählen). */
+function MoveDay({ noteId, day, onMoved }: { noteId: string; day: string; onMoved: () => void }) {
+  return (
+    <label
+      title="Auf einen anderen Tag verschieben"
+      className="relative shrink-0 cursor-pointer rounded-md bg-neutral-100 px-1.5 py-1 text-xs text-neutral-700 hover:ring-2 hover:ring-orange-500/40 dark:bg-neutral-800 dark:text-neutral-200"
+    >
+      📅 {formatDayShort(day)}
+      <input
+        type="date"
+        value={day}
+        onChange={(e) => {
+          if (!e.target.value || e.target.value === day) return;
+          onMoved();
+          void moveNote(noteId, e.target.value);
+        }}
+        aria-label="Notiz auf anderen Tag verschieben"
+        className="absolute inset-0 cursor-pointer opacity-0"
+      />
+    </label>
   );
 }
 

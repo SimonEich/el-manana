@@ -385,6 +385,72 @@ export async function addNote(ctx: Ctx, day: string, content: string, topic?: st
   return { id: row.id, tag: day, thema: topic?.trim() || null };
 }
 
+/** Notiz bearbeiten: Text ersetzen oder ergänzen, Thema/Projekt ändern, auf anderen Tag verschieben, (de)archivieren. */
+export async function updateNote(
+  ctx: Ctx,
+  id: string,
+  changes: { content?: string; append?: string; topic?: string | null; day?: string; project_id?: string | null; archived?: boolean },
+) {
+  const { data: before, error: e0 } = await ctx.db
+    .from("notes")
+    .select("*")
+    .eq("user_id", ctx.userId)
+    .eq("id", id)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (e0) throw e0;
+  if (!before) throw new Error(`Notiz ${id} nicht gefunden.`);
+  const note = before as NoteRow & { archived_at?: string | null; project_id?: string | null };
+
+  const patch: Record<string, unknown> = { updated_at: now() };
+  const what: string[] = [];
+  if (changes.content !== undefined) {
+    patch.content = changes.content;
+    what.push("Text ersetzt");
+  }
+  if (changes.append) {
+    const base = (patch.content as string | undefined) ?? note.content;
+    patch.content = base.trim() ? `${base.replace(/\s+$/, "")}\n\n${changes.append}` : changes.append;
+    what.push("Text ergänzt");
+  }
+  if (changes.topic !== undefined) {
+    patch.topic_id = changes.topic?.trim() ? await ensureTopic(ctx, changes.topic) : null;
+    what.push(changes.topic?.trim() ? `Thema „${changes.topic.trim()}“` : "Thema entfernt");
+  }
+  if (changes.day && changes.day !== note.day) {
+    patch.day = changes.day;
+    patch.position = Date.now();
+    what.push(`verschoben ${note.day} → ${changes.day}`);
+  }
+  if (changes.project_id !== undefined) {
+    if (changes.project_id) await getProjectRow(ctx, changes.project_id);
+    patch.project_id = changes.project_id;
+    what.push(changes.project_id ? "Projekt zugeordnet" : "aus Projekt gelöst");
+  }
+  if (changes.archived !== undefined) {
+    patch.archived_at = changes.archived ? now() : null;
+    what.push(changes.archived ? "archiviert" : "wiederhergestellt");
+  }
+  if (what.length === 0) throw new Error("Nichts zu ändern angegeben.");
+
+  const { data, error } = await ctx.db.from("notes").update(patch).eq("user_id", ctx.userId).eq("id", id).select("*").single();
+  const err = projectsError(error);
+  if (err) throw err;
+  if (error) throw error;
+  await ctx.log("notes", id, before, data, `Notiz geändert: ${what.join(", ")}`);
+  const row = data as NoteRow & { archived_at?: string | null; project_id?: string | null };
+  const names = await topicNames(ctx);
+  return {
+    id,
+    tag: row.day,
+    thema: row.topic_id ? (names.get(row.topic_id) ?? null) : null,
+    projekt_id: row.project_id ?? null,
+    archiviert: Boolean(row.archived_at),
+    text: row.content,
+    geaendert: what,
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Training (eins pro Tag)
 // ---------------------------------------------------------------------------

@@ -15,7 +15,7 @@ Regeln:
 - Beim Verteilen: an einem Tag höchstens eine L-Aufgabe, große Aufgaben eher früh in der Woche, Wochenenden nur auf ausdrücklichen Wunsch.
 - Training: pro Tag ein Training (z. B. Joggen, Rücken, Brust, Beine, Ruhetag) mit Übungen. Es zählt nicht zu den 3 Aufgaben. Dazu pro Tag Meditation (ja/nein, Minuten). Abhaken (erledigt/meditiert) geht nur bis heute, planen auch für später. Außerdem pro Tag das Aufenthaltsland (auch für längere Zeiträume planbar). Wiederkehrende Trainings stehen im Wochenplan (get_training_plan / set_training_plan).
 - Termine: get_week zeigt pro Tag die Termine aus den verbundenen Kalendern (nur lesend). Berücksichtige volle Tage beim Verteilen von Aufgaben.
-- Notizen werden nicht gelöscht, sondern archiviert; search_notes mit archived = true sucht im Archiv.
+- Notizen werden nicht gelöscht, sondern archiviert; search_notes mit archived = true sucht im Archiv. Mit update_note lassen sich Notizen bearbeiten, ergänzen, auf einen anderen Tag verschieben oder archivieren.
 - Projekte (list_projects / get_project): Aufgaben und Notizen können einem Projekt zugeordnet sein (assign_project). Projekte haben Meilensteine 🏁 und Termine 📅 mit Datum (add_project_item); diese erscheinen auch in get_week unter projekt_termine.
 - Starte meist mit get_overview. Verwende die IDs aus den Antworten.
 - Fasse am Ende kurz zusammen, was du geändert hast. Mit undo_last_change lässt sich der letzte Aufruf rückgängig machen.`;
@@ -168,6 +168,28 @@ export function mcpHandlerFor(userId: string) {
           }),
         },
         ({ day, content, topic, project_id }) => run((ctx) => data.addNote(ctx, day, content, topic, project_id ?? null)),
+      );
+
+      server.registerTool(
+        "update_note",
+        {
+          title: "Notiz bearbeiten",
+          description:
+            "Bestehende Notiz ändern (ID aus search_notes): content ersetzt den ganzen Text, append hängt einen Absatz an. " +
+            "topic setzt das Thema (\"\" oder null entfernt es), day verschiebt die Notiz auf einen anderen Tag, " +
+            "project_id ordnet sie einem Projekt zu (null löst), archived archiviert bzw. stellt wieder her. " +
+            "Text nur ersetzen, wenn der Nutzer das will; sonst lieber append. Vor dem Ersetzen den aktuellen Text mit search_notes lesen.",
+          inputSchema: z.object({
+            id,
+            content: z.string().max(20000).optional(),
+            append: z.string().min(1).max(20000).optional(),
+            topic: z.string().max(100).nullable().optional(),
+            day: date.optional(),
+            project_id: id.nullable().optional(),
+            archived: z.boolean().optional(),
+          }),
+        },
+        ({ id: noteId, ...changes }) => run((ctx) => data.updateNote(ctx, noteId, changes)),
       );
 
       server.registerTool(

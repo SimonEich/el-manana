@@ -5,7 +5,7 @@ import { useCallback, useRef, useState } from "react";
 import { db, type Note, type NoteImage } from "@/lib/db";
 import { formatDayShort } from "@/lib/dates";
 import { allNotes, allTopics, archiveNote, archivedNotes, deleteTopic, renameTopic, restoreNote } from "@/lib/repo";
-import { ImageThumb } from "./NoteCard";
+import NoteCard, { ImageThumb } from "./NoteCard";
 import { useDismiss } from "./useDismiss";
 
 const NO_TOPIC = "__ohne__";
@@ -19,6 +19,7 @@ export default function NotesView({ onOpenDay }: { onOpenDay: (day: string) => v
   const [topicFilter, setTopicFilter] = useState<string | null>(null);
   const archived = useLiveQuery(() => archivedNotes(), []);
   const [showArchive, setShowArchive] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   if (!notes || !topics) return null;
 
@@ -30,6 +31,7 @@ export default function NotesView({ onOpenDay }: { onOpenDay: (day: string) => v
 
   const q = query.trim().toLowerCase();
   const visible = notes.filter((n) => {
+    if (n.id === editingId) return true;
     if (n.content.trim() === "" && !imagesByNote.has(n.id)) return false;
     const key = n.topic_id && topicName.has(n.topic_id) ? n.topic_id : NO_TOPIC;
     if (topicFilter && key !== topicFilter) return false;
@@ -167,41 +169,56 @@ export default function NotesView({ onOpenDay }: { onOpenDay: (day: string) => v
             />
           )}
           <div className="flex flex-col gap-3">
-            {group.notes.map((n) => (
-              <article
-                key={n.id}
-                className="rounded-xl border border-black/10 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-neutral-900"
-              >
-                <div className="mb-1 flex items-center">
-                  <button
-                    type="button"
-                    onClick={() => onOpenDay(n.day)}
-                    className="text-xs font-medium text-orange-700 hover:underline dark:text-orange-400"
-                  >
-                    {formatDayShort(n.day)} →
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void archiveNote(n.id)}
-                    className="ml-auto rounded-md px-2 py-0.5 text-xs text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
-                  >
-                    Archivieren
-                  </button>
-                </div>
-                {n.content.trim() && (
-                  <p className="whitespace-pre-wrap text-sm leading-relaxed">
-                    <Highlight text={n.content} query={q} />
-                  </p>
-                )}
-                {imagesByNote.has(n.id) && (
-                  <div className="mt-2 grid grid-cols-3 gap-2">
-                    {imagesByNote.get(n.id)!.map((img) => (
-                      <ImageThumb key={img.id} image={img} />
-                    ))}
+            {group.notes.map((n) =>
+              n.id === editingId ? (
+                <NoteCard key={n.id} note={n} autoFocus onDone={() => setEditingId(null)} />
+              ) : (
+                <article
+                  key={n.id}
+                  className="rounded-xl border border-black/10 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-neutral-900"
+                >
+                  <div className="mb-1 flex items-center">
+                    <button
+                      type="button"
+                      onClick={() => onOpenDay(n.day)}
+                      className="text-xs font-medium text-orange-700 hover:underline dark:text-orange-400"
+                    >
+                      {formatDayShort(n.day)} →
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingId(n.id)}
+                      className="ml-auto rounded-md px-2 py-0.5 text-xs text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+                    >
+                      ✏️ Bearbeiten
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void archiveNote(n.id)}
+                      className="rounded-md px-2 py-0.5 text-xs text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+                    >
+                      Archivieren
+                    </button>
                   </div>
-                )}
-              </article>
-            ))}
+                  {n.content.trim() && (
+                    <p
+                      onDoubleClick={() => setEditingId(n.id)}
+                      title="Doppelklick zum Bearbeiten"
+                      className="whitespace-pre-wrap text-sm leading-relaxed"
+                    >
+                      <Highlight text={n.content} query={q} />
+                    </p>
+                  )}
+                  {imagesByNote.has(n.id) && (
+                    <div className="mt-2 grid grid-cols-3 gap-2">
+                      {imagesByNote.get(n.id)!.map((img) => (
+                        <ImageThumb key={img.id} image={img} />
+                      ))}
+                    </div>
+                  )}
+                </article>
+              ),
+            )}
           </div>
         </section>
       ))}
