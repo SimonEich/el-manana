@@ -45,6 +45,14 @@ export default function DayView({
             <span className="text-lg font-semibold">{formatDayLong(day)}</span>
             <input
               type="date"
+              // Unsichtbares Feld: Klick mit der Maus öffnet sonst nicht überall den Kalender.
+              onClick={(e) => {
+                try {
+                  e.currentTarget.showPicker();
+                } catch {
+                  // ältere Browser: Fokus genügt
+                }
+              }}
               value={day}
               onChange={(e) => e.target.value && onDayChange(e.target.value)}
               className="absolute inset-0 cursor-pointer opacity-0"

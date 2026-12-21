@@ -204,6 +204,14 @@ function MoveDay({ noteId, day, onMoved }: { noteId: string; day: string; onMove
       📅 {formatDayShort(day)}
       <input
         type="date"
+        // Unsichtbares Feld: Klick mit der Maus öffnet sonst nicht überall den Kalender.
+        onClick={(e) => {
+          try {
+            e.currentTarget.showPicker();
+          } catch {
+            // ältere Browser: Fokus genügt
+          }
+        }}
         value={day}
         onChange={(e) => {
           if (!e.target.value || e.target.value === day) return;
