@@ -76,7 +76,7 @@ export default function TaskRow({
         className="h-5 w-5 shrink-0 accent-orange-600"
       />
       {project && (
-        <span title={`Projekt: ${project.name}`} aria-label={`Projekt: ${project.name}`} className="shrink-0 text-lg leading-none">
+        <span title={`Projekt: ${project.name}`} aria-label={`Projekt: ${project.name}`} className="emoji shrink-0 text-lg leading-none">
           {project.emoji}
         </span>
       )}
@@ -135,7 +135,7 @@ export default function TaskRow({
                   void setTaskProject(task.id, p.id);
                 }}
               >
-                <span className="mr-2">{p.emoji}</span>
+                <span className="emoji mr-2">{p.emoji}</span>
                 {p.name}
                 {p.id === task.project_id && " ✓"}
               </MenuItem>

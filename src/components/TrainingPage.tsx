@@ -40,7 +40,7 @@ export function TrainingButton({ day, onOpen }: { day: string; onOpen: () => voi
       }`}
     >
       {kind ? (
-        <span aria-hidden>{workout ? workoutEmoji(workout) : kind.emoji}</span>
+        <span aria-hidden className="emoji">{workout ? workoutEmoji(workout) : kind.emoji}</span>
       ) : (
         <span aria-hidden className="text-xl font-light">
           +
@@ -118,7 +118,7 @@ function WeekPlan() {
                 }`}
                 title={kind?.label}
               >
-                {entry ? entry.emoji || kind?.emoji : ""}
+                <span className="emoji">{entry ? entry.emoji || kind?.emoji : ""}</span>
               </span>
               {kind && (
                 <button
@@ -206,7 +206,7 @@ function KindPicker({
               current === k.key ? "border-orange-500 bg-orange-500/10" : "border-neutral-200 dark:border-neutral-800"
             }`}
           >
-            <span className="text-3xl" aria-hidden>
+            <span className="emoji text-3xl" aria-hidden>
               {k.emoji}
             </span>
             {k.label}

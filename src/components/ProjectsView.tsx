@@ -102,7 +102,7 @@ function ProjectList({ onOpen }: { onOpen: (id: string) => void }) {
                 onClick={() => onOpen(p.id)}
                 className="flex w-full items-start gap-3 rounded-xl border border-black/10 bg-white p-4 text-left transition-colors hover:border-orange-400/60 dark:border-white/10 dark:bg-neutral-900"
               >
-                <span className="text-3xl leading-none" aria-hidden>
+                <span className="emoji text-3xl leading-none" aria-hidden>
                   {p.emoji}
                 </span>
                 <span className="min-w-0 flex-1">

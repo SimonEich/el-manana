@@ -24,3 +24,13 @@ body {
   color: var(--foreground);
   font-family: var(--font-sans), system-ui, sans-serif;
 }
+
+/*
+ * Emojis auf dunklem Grund: dunkle Emojis (📁 🎥 🖥️ 🌃) gehen sonst unter.
+ * Ein feiner heller Rand plus leichter Schein hebt sie ab, ohne helle Emojis zu verfälschen.
+ */
+@media (prefers-color-scheme: dark) {
+  .emoji {
+    filter: drop-shadow(0 0 1px rgb(255 255 255 / 0.85)) drop-shadow(0 0 5px rgb(255 255 255 / 0.4));
+  }
+}

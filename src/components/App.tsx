@@ -161,7 +161,7 @@ export default function App() {
             {TABS.map((t) => (
               <TabButton key={t.key} active={tab === t.key} onClick={() => setTab(t.key)} label={t.label}>
                 {/* Handy: nur Emoji, ab Tablet-Breite: Text */}
-                <span aria-hidden className="text-lg leading-none sm:hidden">
+                <span aria-hidden className="emoji text-lg leading-none sm:hidden">
                   {t.emoji}
                 </span>
                 <span className="hidden sm:inline">{t.label}</span>

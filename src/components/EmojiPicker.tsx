@@ -46,7 +46,7 @@ export default function EmojiPicker({
         onClick={() => setOpen((o) => !o)}
         aria-label={label}
         title={label}
-        className={`rounded-xl leading-none hover:bg-neutral-200/60 dark:hover:bg-neutral-800 ${size}`}
+        className={`emoji rounded-xl leading-none hover:bg-neutral-200/60 dark:hover:bg-neutral-800 ${size}`}
       >
         {value}
       </button>
@@ -58,7 +58,7 @@ export default function EmojiPicker({
                 key={e}
                 type="button"
                 onClick={() => pick(e)}
-                className={`rounded-md p-1 text-xl hover:bg-orange-500/15 ${e === value ? "bg-orange-500/20" : ""}`}
+                className={`emoji rounded-md p-1 text-xl hover:bg-orange-500/15 ${e === value ? "bg-orange-500/20" : ""}`}
               >
                 {e}
               </button>

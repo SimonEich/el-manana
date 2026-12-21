@@ -96,7 +96,7 @@ export function DayAgenda({ day }: { day: string }) {
                 <li key={r.key} className={`flex gap-3 text-sm ${r.done ? "text-neutral-400 line-through" : ""}`}>
                   <span className="w-24 shrink-0 whitespace-nowrap tabular-nums text-neutral-500">{r.time}</span>
                   <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                    <span aria-hidden className="mr-1.5">
+                    <span aria-hidden className="emoji mr-1.5">
                       {r.icon}
                     </span>
                     {r.title}

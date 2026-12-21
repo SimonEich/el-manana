@@ -170,9 +170,9 @@ export default function Weather({ day }: { day: string }) {
       {slots.map((s) => (
         <span key={s.hour} className="flex flex-col items-center gap-0.5 leading-tight">
           <span aria-hidden className="text-[10px] text-neutral-500">
-            {s.icon} <span className="hidden sm:inline">{s.label}</span>
+            <span className="emoji">{s.icon}</span> <span className="hidden sm:inline">{s.label}</span>
           </span>
-          <span aria-hidden className="text-xl leading-none">
+          <span aria-hidden className="emoji text-xl leading-none">
             {s.emoji}
           </span>
           <span>{s.temp}°</span>

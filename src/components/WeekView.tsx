@@ -162,7 +162,7 @@ export default function WeekView({ day, onDayChange, onOpenDay }: {
                       {rows.slice(0, 4).map((r) => (
                         <li key={r.key} className={`flex gap-2 ${r.done ? "line-through" : ""}`}>
                           <span className="shrink-0 whitespace-nowrap tabular-nums">
-                            {r.icon} {r.time}
+                            <span className="emoji">{r.icon}</span> {r.time}
                           </span>
                           <span className="min-w-0 truncate">{r.title}</span>
                         </li>
@@ -272,7 +272,7 @@ function TrainingBadge({ emoji, label, state }: { emoji: string; label: string; 
   const title = { done: "trainiert", planned: "geplant", missed: "nicht gemacht" }[state];
   return (
     <span title={`${label}: ${title}`} className={`rounded-full px-2 py-0.5 text-xs ${styles}`}>
-      {emoji} {label}
+      <span className="emoji">{emoji}</span> {label}
       {suffix}
     </span>
   );
