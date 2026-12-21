@@ -116,8 +116,8 @@ Einmalig `supabase/migrations/0007_projects.sql` im Supabase-SQL-Editor ausführ
 
 ## Wetter
 
-Neben dem App-Namen steht das Wetter am aktuellen Standort für Nacht (3 Uhr) 🌃, Morgen (8) 🌅, Mittag (13) 🕛, Abend (18) 🌇 und Nacht (23) 🌃, jeweils mit Wetter-Emoji und Temperatur.
-Beim ersten Mal auf „🌦️ Wetter“ tippen und den Standort erlauben. Die Daten kommen von [Open-Meteo](https://open-meteo.com) (kostenlos, ohne Schlüssel).
+In der Tagesansicht steht unter dem Datum das Wetter am aktuellen Standort für Nacht (3 Uhr) 🌃, Morgen (8) 🌅, Mittag (13) 🕛, Abend (18) 🌇 und Nacht (23) 🌃, jeweils mit Wetter-Emoji und Temperatur. Beim Blättern zeigt jeder Tag seine Vorhersage, soweit Open-Meteo Daten hat (bis 16 Tage voraus, 3 Tage zurück).
+Beim ersten Mal auf „🌦️ Wetter anzeigen“ tippen und den Standort erlauben. Die Daten kommen von [Open-Meteo](https://open-meteo.com) (kostenlos, ohne Schlüssel).
 Der Standort wird auf etwa 1 km gerundet, nur vom Browser an Open-Meteo geschickt und nur lokal auf dem Gerät gemerkt (nicht auf dem Server). Die Vorhersage wird 30 Minuten zwischengespeichert. Antippen aktualisiert sie.
 
 ## Wellen (Surf-Forecast)

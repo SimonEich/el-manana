@@ -11,6 +11,7 @@ import { DayCloseBanner } from "./DayClose";
 import { DayAgenda } from "./Calendar";
 import { MeditationButton } from "./MeditationPage";
 import { TrainingButton } from "./TrainingPage";
+import Weather from "./Weather";
 
 export default function DayView({
   day,
@@ -69,6 +70,9 @@ export default function DayView({
           ›
         </NavButton>
       </section>
+
+      {/* Wetter für diesen Tag (soweit Vorhersage vorhanden) */}
+      <Weather day={day} />
 
       {/* Tagesabschluss / Offenes von früheren Tagen */}
       <div className="-mt-4 flex flex-col gap-2 empty:hidden">

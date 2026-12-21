@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { currentPosition, geoPermission } from "@/lib/geo";
 
 /**
- * Wetter am aktuellen Standort: 4 Tageszeiten mit Emoji und Temperatur.
+ * Wetter am aktuellen Standort für den gewählten Tag: 5 Tageszeiten mit Emoji und Temperatur.
  * Daten: Open-Meteo (kostenlos, ohne Schlüssel). Der Standort wird auf ~1 km gerundet
  * und nur an Open-Meteo geschickt, nicht an unseren Server.
  */
@@ -18,8 +18,11 @@ const SLOTS = [
   { label: "Nacht", icon: "🌃", hour: 23 },
 ] as const;
 
-const STORE = "el-manana-weather-v2";
+const STORE = "el-manana-weather-v3";
 const MAX_AGE = 30 * 60 * 1000;
+/** Open-Meteo liefert bis 16 Tage voraus; dazu ein paar Tage zurück. */
+const FORECAST_DAYS = 16;
+const PAST_DAYS = 3;
 
 interface Slot {
   label: string;
@@ -32,8 +35,7 @@ interface Slot {
 
 interface Cached {
   at: number;
-  day: string;
-  slots: Slot[];
+  days: Record<string, Slot[]>;
 }
 
 /** WMO-Wettercode → Emoji und Text (nachts Mond statt Sonne). */
@@ -50,14 +52,10 @@ function describe(code: number, night: boolean): { emoji: string; text: string }
   return { emoji: "🌡️", text: "" };
 }
 
-function localDay(): string {
-  return new Intl.DateTimeFormat("sv-SE").format(new Date());
-}
-
 function readCache(): Cached | null {
   try {
     const c = JSON.parse(localStorage.getItem(STORE) ?? "null") as Cached | null;
-    return c && c.day === localDay() ? c : null;
+    return c?.days ? c : null;
   } catch {
     return null;
   }
@@ -67,24 +65,37 @@ async function load(): Promise<Cached> {
   const { lat, lon } = await currentPosition();
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
-    `&hourly=temperature_2m,weather_code,is_day&timezone=auto&forecast_days=1`;
+    `&hourly=temperature_2m,weather_code,is_day&timezone=auto` +
+    `&forecast_days=${FORECAST_DAYS}&past_days=${PAST_DAYS}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Wetter nicht erreichbar (HTTP ${res.status})`);
   const json = (await res.json()) as {
-    hourly: { time: string[]; temperature_2m: number[]; weather_code: number[]; is_day: number[] };
+    hourly: {
+      time: string[];
+      temperature_2m: (number | null)[];
+      weather_code: (number | null)[];
+      is_day: number[];
+    };
   };
   const h = json.hourly;
-  const slots = SLOTS.map(({ label, icon, hour }) => {
-    const i = h.time.findIndex((t) => Number(t.slice(11, 13)) === hour);
-    const { emoji, text } = describe(h.weather_code[i], h.is_day[i] === 0);
-    return { label, icon, hour, emoji, temp: Math.round(h.temperature_2m[i]), text };
-  });
-  const data = { at: Date.now(), day: localDay(), slots };
+  const index = new Map(h.time.map((t, i) => [t, i]));
+  const days: Record<string, Slot[]> = {};
+  for (const day of new Set(h.time.map((t) => t.slice(0, 10)))) {
+    const slots: Slot[] = [];
+    for (const { label, icon, hour } of SLOTS) {
+      const i = index.get(`${day}T${String(hour).padStart(2, "0")}:00`);
+      if (i === undefined || h.temperature_2m[i] == null || h.weather_code[i] == null) continue;
+      const { emoji, text } = describe(h.weather_code[i], h.is_day[i] === 0);
+      slots.push({ label, icon, hour, emoji, temp: Math.round(h.temperature_2m[i]), text });
+    }
+    if (slots.length === SLOTS.length) days[day] = slots;
+  }
+  const data = { at: Date.now(), days };
   localStorage.setItem(STORE, JSON.stringify(data));
   return data;
 }
 
-export default function Weather() {
+export default function Weather({ day }: { day: string }) {
   const [data, setData] = useState<Cached | null>(readCache);
   const [state, setState] = useState<"idle" | "ask" | "denied">("idle");
 
@@ -118,35 +129,41 @@ export default function Weather() {
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, []);
 
+  const slots = data?.days[day];
+
   if (!data) {
     if (state === "idle") return null;
     return (
-      <button
-        type="button"
-        onClick={() => void refresh(true)}
-        title={state === "denied" ? "Standortzugriff ist im Browser blockiert" : "Wetter für deinen Standort anzeigen"}
-        className="rounded-full border border-dashed border-neutral-300 px-2 py-0.5 text-xs text-neutral-500 hover:border-orange-500 hover:text-orange-600 dark:border-neutral-700"
-      >
-        {state === "denied" ? "📍 Standort blockiert" : "🌦️ Wetter"}
-      </button>
+      <div className="-mt-4 flex justify-center">
+        <button
+          type="button"
+          onClick={() => void refresh(true)}
+          title={state === "denied" ? "Standortzugriff ist im Browser blockiert" : "Wetter für deinen Standort anzeigen"}
+          className="rounded-full border border-dashed border-neutral-300 px-3 py-1 text-xs text-neutral-500 hover:border-orange-500 hover:text-orange-600 dark:border-neutral-700"
+        >
+          {state === "denied" ? "📍 Standort blockiert" : "🌦️ Wetter anzeigen"}
+        </button>
+      </div>
     );
   }
+  // Ausserhalb der Vorhersage (zu weit weg oder zu lange her): nichts anzeigen.
+  if (!slots) return null;
 
-  const summary = data.slots.map((s) => `${s.label} (${s.hour} Uhr): ${s.temp}° ${s.text}`).join(", ");
+  const summary = slots.map((s) => `${s.label} (${s.hour} Uhr): ${s.temp}° ${s.text}`).join(", ");
   return (
     <button
       type="button"
       onClick={() => void refresh(true)}
       title={`${summary} – tippen zum Aktualisieren`}
-      aria-label={`Wetter heute. ${summary}`}
-      className="flex items-center gap-1 rounded-lg px-1 text-xs tabular-nums text-neutral-600 hover:bg-neutral-200/60 sm:gap-2 dark:text-neutral-300 dark:hover:bg-neutral-800"
+      aria-label={`Wetter. ${summary}`}
+      className="-mt-4 grid w-full grid-cols-5 rounded-xl bg-neutral-100 px-2 py-2 text-sm tabular-nums text-neutral-700 hover:bg-neutral-200/70 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800"
     >
-      {data.slots.map((s) => (
-        <span key={s.hour} className="flex flex-col items-center leading-tight">
-          <span aria-hidden className="text-[9px] leading-none opacity-70" title={s.label}>
-            {s.icon}
+      {slots.map((s) => (
+        <span key={s.hour} className="flex flex-col items-center gap-0.5 leading-tight">
+          <span aria-hidden className="text-[10px] text-neutral-500">
+            {s.icon} <span className="hidden sm:inline">{s.label}</span>
           </span>
-          <span aria-hidden className="text-base leading-none">
+          <span aria-hidden className="text-xl leading-none">
             {s.emoji}
           </span>
           <span>{s.temp}°</span>

@@ -17,7 +17,6 @@ import TrainingPage from "./TrainingPage";
 import PasswordDialog from "./PasswordDialog";
 import OverviewView from "./OverviewView";
 import ProjectsView from "./ProjectsView";
-import Weather from "./Weather";
 
 type Tab = "day" | "week" | "projects" | "notes" | "backlog";
 
@@ -125,10 +124,7 @@ export default function App() {
     <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-4 pb-16">
       <PlanApplier />
       <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-4">
-        <div className="flex items-center gap-3">
-          <h1 className="text-xl font-semibold tracking-tight">El Mañana</h1>
-          <Weather />
-        </div>
+        <h1 className="text-xl font-semibold tracking-tight">El Mañana</h1>
         <div className="flex items-center gap-3">
           <SyncBadge />
           <button
