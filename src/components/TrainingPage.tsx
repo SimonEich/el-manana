@@ -19,7 +19,7 @@ import {
 import { TRAINING_KINDS, trainingKind, unitLabel, workoutEmoji } from "@/lib/training";
 import EmojiPicker from "./EmojiPicker";
 
-/** Button auf der Tagesseite: leer = Training wählen, sonst Emoji; grün, wenn erledigt. */
+/** Button auf der Tagesseite: leer = Training wählen, sonst Emoji (ausgegraut bis abgehakt); grün, wenn erledigt. */
 export function TrainingButton({ day, onOpen }: { day: string; onOpen: () => void }) {
   const workout = useLiveQuery(() => workoutForDay(day), [day]);
   const kind = workout ? trainingKind(workout.kind) : null;
@@ -34,13 +34,12 @@ export function TrainingButton({ day, onOpen }: { day: string; onOpen: () => voi
       className={`relative flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 text-2xl transition-colors ${
         done
           ? "border-green-500 bg-green-500/20"
-          : kind
-            ? "border-orange-500 bg-orange-500/10 hover:bg-orange-500/20"
-            : "border-dashed border-neutral-400 text-neutral-400 hover:border-orange-500 hover:text-orange-500 dark:border-neutral-600"
+          : // Geplant, aber noch nicht abgehakt: ausgegraut wie die Meditation.
+            "border-dashed border-neutral-400 text-neutral-400 hover:border-orange-500 hover:text-orange-500 dark:border-neutral-600"
       }`}
     >
       {kind ? (
-        <span aria-hidden className="emoji">{workout ? workoutEmoji(workout) : kind.emoji}</span>
+        <span aria-hidden className={done ? "emoji" : "opacity-60 grayscale"}>{workout ? workoutEmoji(workout) : kind.emoji}</span>
       ) : (
         <span aria-hidden className="text-xl font-light">
           +
