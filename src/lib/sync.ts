@@ -25,7 +25,7 @@ const isMissingTable = (error: { code?: string } | null) => error?.code === "PGR
 const OPTIONAL_COLUMNS: Partial<Record<SyncTable, string[]>> = {
   notes: ["archived_at", "project_id"],
   workouts: ["from_plan", "emoji"],
-  tasks: ["project_id"],
+  tasks: ["project_id", "deadline"],
 };
 const isMissingColumn = (error: { code?: string } | null) => error?.code === "PGRST204" || error?.code === "42703";
 const missingColumns = new Set<SyncTable>();

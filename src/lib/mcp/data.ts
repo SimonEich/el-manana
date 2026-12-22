@@ -32,6 +32,7 @@ export interface TaskRow {
   updated_at: string;
   deleted_at: string | null;
   project_id?: string | null;
+  deadline?: string | null;
 }
 
 interface NoteRow {
@@ -143,6 +144,7 @@ export function view(t: TaskRow) {
     platz: t.slot,
     urspruenglich_geplant: t.origin_day && t.origin_day !== t.day ? t.origin_day : undefined,
     projekt_id: t.project_id ?? undefined,
+    deadline: t.deadline ?? undefined,
   };
 }
 
@@ -280,7 +282,14 @@ async function placeTask(ctx: Ctx, task: TaskRow, day: string | null): Promise<T
   throw new Error(`Der ${day} hat schon ${MAX_PER_DAY} Aufgaben.`);
 }
 
-export async function createTask(ctx: Ctx, title: string, day: string | null, size: Size | null, projectId: string | null = null) {
+export async function createTask(
+  ctx: Ctx,
+  title: string,
+  day: string | null,
+  size: Size | null,
+  projectId: string | null = null,
+  deadline: string | null = null,
+) {
   if (projectId) await getProjectRow(ctx, projectId);
   const id = crypto.randomUUID();
   const base = {
@@ -297,6 +306,7 @@ export async function createTask(ctx: Ctx, title: string, day: string | null, si
     updated_at: now(),
     deleted_at: null,
     ...(projectId ? { project_id: projectId } : {}),
+    ...(deadline ? { deadline } : {}),
   };
   const { data, error } = await ctx.db.from("tasks").insert(base).select("*").single();
   if (error) throw error;
@@ -316,10 +326,11 @@ export async function createTask(ctx: Ctx, title: string, day: string | null, si
 export async function updateTask(
   ctx: Ctx,
   id: string,
-  changes: { title?: string; size?: Size | null; status?: "open" | "done" },
+  changes: { title?: string; size?: Size | null; status?: "open" | "done"; deadline?: string | null },
 ) {
   const before = await getTask(ctx, id);
   const patch: Partial<TaskRow> = { updated_at: now() };
+  if (changes.deadline !== undefined) patch.deadline = changes.deadline;
   if (changes.title !== undefined) patch.title = changes.title.trim();
   if (changes.status !== undefined) patch.status = changes.status;
   if (changes.size !== undefined) {

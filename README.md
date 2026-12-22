@@ -117,6 +117,14 @@ Einmalig `supabase/migrations/0007_projects.sql` im Supabase-SQL-Editor ausführ
 - **Handy:** Die Reiter oben zeigen nur Emojis (☀️ 📅 📁 📝 📥).
 - Connector: `list_projects`, `get_project`, `create_project`, `update_project`, `add_project_item`, `update_project_item`, `assign_project`. `create_task` und `add_note` nehmen `project_id`.
 
+## Deadlines für Aufgaben
+
+Einmalig `supabase/migrations/0008_task_deadline.sql` im Supabase-SQL-Editor ausführen.
+
+- Über ⋯ → „⏰ Deadline …“ ein Datum wählen. Unter dem Titel erscheint dann ⏰ mit Datum und Restzeit: grau, ab 2 Tagen vorher orange, überfällig rot.
+- Ein Klick auf die Anzeige ändert die Deadline, ⋯ → „Deadline entfernen“ löscht sie.
+- Connector: `create_task` und `update_task` nehmen `deadline` (bei `update_task` entfernt `null` sie).
+
 ## Wetter
 
 In der Tagesansicht steht unter dem Datum das Wetter am aktuellen Standort für Nacht (3 Uhr) 🌃, Morgen (8) 🌅, Mittag (13) 🕛, Abend (18) 🌇 und Nacht (23) 🌃, jeweils mit Wetter-Emoji und Temperatur. Beim Blättern zeigt jeder Tag seine Vorhersage, soweit Open-Meteo Daten hat (bis 16 Tage voraus, 3 Tage zurück).

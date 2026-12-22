@@ -38,6 +38,8 @@ export interface Task extends SyncFields {
   origin_day: string | null;
   position: number;
   project_id?: string | null;
+  /** YYYY-MM-DD, bis wann die Aufgabe erledigt sein muss */
+  deadline?: string | null;
 }
 
 export interface Note extends SyncFields {

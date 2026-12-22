@@ -712,6 +712,11 @@ export async function setTaskProject(id: string, projectId: string | null) {
   requestSync();
 }
 
+export async function setTaskDeadline(id: string, deadline: string | null) {
+  await db.tasks.update(id, { deadline, ...stamp() });
+  requestSync();
+}
+
 export async function setNoteProject(id: string, projectId: string | null) {
   await updateNote(id, { project_id: projectId });
 }

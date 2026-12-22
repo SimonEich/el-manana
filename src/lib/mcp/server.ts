@@ -13,6 +13,7 @@ Regeln:
 - Ein Tag hat max. 3 Aufgaben. Was nicht passt, gehört ins Backlog (day = null).
 - Größen: S = klein (unter 1 Std.), M = mittel (ca. halber Tag), L = groß (fast ganzer Tag). Schätze fehlende Größen selbst und setze sie mit update_task.
 - Beim Verteilen: an einem Tag höchstens eine L-Aufgabe, große Aufgaben eher früh in der Woche, Wochenenden nur auf ausdrücklichen Wunsch.
+- Deadlines: Aufgaben können eine Deadline haben (create_task / update_task). Plane solche Aufgaben vor der Deadline ein und weise auf überfällige hin.
 - Training: pro Tag ein Training (z. B. Joggen, Rücken, Brust, Beine, Ruhetag) mit Übungen. Es zählt nicht zu den 3 Aufgaben. Dazu pro Tag Meditation (ja/nein, Minuten). Abhaken (erledigt/meditiert) geht nur bis heute, planen auch für später. Außerdem pro Tag das Aufenthaltsland (auch für längere Zeiträume planbar). Wiederkehrende Trainings stehen im Wochenplan (get_training_plan / set_training_plan).
 - Termine: get_week zeigt pro Tag die Termine aus den verbundenen Kalendern (nur lesend). Berücksichtige volle Tage beim Verteilen von Aufgaben.
 - Notizen werden nicht gelöscht, sondern archiviert; search_notes mit archived = true sucht im Archiv. Mit update_note lassen sich Notizen bearbeiten, ergänzen, auf einen anderen Tag verschieben oder archivieren.
@@ -97,24 +98,27 @@ export function mcpHandlerFor(userId: string) {
             day: date.nullable().optional(),
             size: size.optional(),
             project_id: id.optional().describe("Projekt, zu dem die Aufgabe gehört"),
+            deadline: date.optional().describe("Bis wann die Aufgabe erledigt sein muss"),
           }),
         },
-        ({ title, day, size: s, project_id }) => run((ctx) => data.createTask(ctx, title, day ?? null, s ?? null, project_id ?? null)),
+        ({ title, day, size: s, project_id, deadline }) =>
+          run((ctx) => data.createTask(ctx, title, day ?? null, s ?? null, project_id ?? null, deadline ?? null)),
       );
 
       server.registerTool(
         "update_task",
         {
           title: "Aufgabe ändern",
-          description: "Titel umformulieren, Größe (S/M/L) setzen oder Status ändern (open/done).",
+          description: "Titel umformulieren, Größe (S/M/L) setzen, Status ändern (open/done) oder Deadline setzen (null entfernt sie).",
           inputSchema: z.object({
             id,
             title: z.string().min(1).max(300).optional(),
             size: size.nullable().optional(),
             status: z.enum(["open", "done"]).optional(),
+            deadline: date.nullable().optional().describe("Bis wann die Aufgabe erledigt sein muss; null entfernt die Deadline"),
           }),
         },
-        ({ id: taskId, title, size: s, status }) => run((ctx) => data.updateTask(ctx, taskId, { title, size: s, status })),
+        ({ id: taskId, title, size: s, status, deadline }) => run((ctx) => data.updateTask(ctx, taskId, { title, size: s, status, deadline })),
       );
 
       server.registerTool(

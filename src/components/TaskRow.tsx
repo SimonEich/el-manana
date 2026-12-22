@@ -4,7 +4,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { Task, TaskSize } from "@/lib/db";
 import { addDays, formatDayShort, today } from "@/lib/dates";
-import { allProjects, deleteTask, moveTask, setTaskProject, setTaskSize, toggleTask, updateTask } from "@/lib/repo";
+import { allProjects, deleteTask, moveTask, setTaskDeadline, setTaskProject, setTaskSize, toggleTask, updateTask } from "@/lib/repo";
 import { useDismiss } from "./useDismiss";
 
 const SIZES: TaskSize[] = ["S", "M", "L"];
@@ -80,21 +80,24 @@ export default function TaskRow({
           {project.emoji}
         </span>
       )}
-      <textarea
-        ref={titleRef}
-        rows={1}
-        value={title}
-        onChange={(e) => setTitle(e.target.value.replace(/\s*\n\s*/g, " "))}
-        onBlur={saveTitle}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            e.currentTarget.blur();
-          }
-        }}
-        aria-label="Titel"
-        className={`min-w-0 flex-1 resize-none overflow-hidden bg-transparent leading-snug focus:outline-none ${done ? "text-neutral-400 line-through" : ""}`}
-      />
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+        <textarea
+          ref={titleRef}
+          rows={1}
+          value={title}
+          onChange={(e) => setTitle(e.target.value.replace(/\s*\n\s*/g, " "))}
+          onBlur={saveTitle}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.currentTarget.blur();
+            }
+          }}
+          aria-label="Titel"
+          className={`w-full min-w-0 resize-none overflow-hidden bg-transparent leading-snug focus:outline-none ${done ? "text-neutral-400 line-through" : ""}`}
+        />
+        {task.deadline && <DeadlineChip taskId={task.id} deadline={task.deadline} done={done} />}
+      </div>
 
       <div className="flex shrink-0 gap-0.5" role="group" aria-label="Größe">
         {SIZES.map((s) => (
@@ -156,6 +159,26 @@ export default function TaskRow({
         {menuOpen && !projectMenu && (
           <div className="absolute right-0 z-10 mt-1 w-44 overflow-hidden rounded-xl border border-black/10 bg-white text-sm shadow-lg dark:border-white/10 dark:bg-neutral-900">
             <MenuItem onClick={() => setProjectMenu(true)}>📁 Projekt …</MenuItem>
+            <DeadlinePicker
+              value={task.deadline ?? null}
+              onPick={(d) => {
+                closeMenu();
+                void setTaskDeadline(task.id, d);
+              }}
+              className="block w-full px-3 py-2 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            >
+              ⏰ {task.deadline ? "Deadline ändern" : "Deadline …"}
+            </DeadlinePicker>
+            {task.deadline && (
+              <MenuItem
+                onClick={() => {
+                  closeMenu();
+                  void setTaskDeadline(task.id, null);
+                }}
+              >
+                Deadline entfernen
+              </MenuItem>
+            )}
             {day && <MenuItem onClick={() => move(addDays(day, 1))}>Auf morgen</MenuItem>}
             {day ? (
               <MenuItem onClick={() => move(null)}>Ins Backlog</MenuItem>
@@ -189,5 +212,71 @@ function MenuItem({ onClick, danger, children }: { onClick: () => void; danger?:
     >
       {children}
     </button>
+  );
+}
+
+/** Tage bis zur Deadline (negativ = überfällig). */
+function daysUntil(deadline: string): number {
+  return Math.round((Date.parse(`${deadline}T12:00:00`) - Date.parse(`${today()}T12:00:00`)) / 86_400_000);
+}
+
+/** Datumsfeld, das sich per Klick auf den ganzen Bereich öffnet. */
+function DeadlinePicker({
+  value,
+  onPick,
+  className,
+  title,
+  children,
+}: {
+  value: string | null;
+  onPick: (day: string) => void;
+  className: string;
+  title?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label title={title} className={`relative cursor-pointer ${className}`}>
+      {children}
+      <input
+        type="date"
+        // Unsichtbares Feld: Klick mit der Maus öffnet sonst nicht überall den Kalender.
+        onClick={(e) => {
+          try {
+            e.currentTarget.showPicker();
+          } catch {
+            // ältere Browser: Fokus genügt
+          }
+        }}
+        value={value ?? ""}
+        onChange={(e) => {
+          if (e.target.value && e.target.value !== value) onPick(e.target.value);
+        }}
+        aria-label="Deadline wählen"
+        className="absolute inset-0 cursor-pointer opacity-0"
+      />
+    </label>
+  );
+}
+
+function DeadlineChip({ taskId, deadline, done }: { taskId: string; deadline: string; done: boolean }) {
+  const left = daysUntil(deadline);
+  const hint = left < 0 ? `${-left} ${left === -1 ? "Tag" : "Tage"} überfällig` : left === 0 ? "heute fällig" : left === 1 ? "morgen fällig" : `in ${left} Tagen`;
+  const tone = done
+    ? "bg-neutral-100 text-neutral-400 dark:bg-neutral-800"
+    : left < 0
+      ? "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300"
+      : left <= 2
+        ? "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300"
+        : "bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300";
+  return (
+    <DeadlinePicker
+      value={deadline}
+      onPick={(d) => void setTaskDeadline(taskId, d)}
+      title={`Deadline: ${formatDayShort(deadline)} (${hint}) – klicken zum Ändern`}
+      className={`rounded-md px-1.5 py-0.5 text-xs font-medium hover:ring-2 hover:ring-orange-500/40 ${tone}`}
+    >
+      <span className="emoji">⏰</span> {formatDayShort(deadline)}
+      {!done && <span className="opacity-75"> · {hint}</span>}
+    </DeadlinePicker>
   );
 }
