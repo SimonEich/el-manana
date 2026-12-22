@@ -129,6 +129,12 @@ Einmalig `supabase/migrations/0008_task_deadline.sql` im Supabase-SQL-Editor aus
 - Ein Klick auf die Anzeige ändert die Deadline, ⋯ → „Deadline entfernen“ löscht sie.
 - Connector: `create_task` und `update_task` nehmen `deadline` (bei `update_task` entfernt `null` sie).
 
+## Bewegungs-Timer
+
+Oben auf ⏱️ tippen, Minuten wählen, Start. Nach Ablauf kommt eine stille Benachrichtigung (kein Ton) und ein Hinweis in der App:
+„Bewegt, weiter“ startet neu, „In 5 Min.“ erinnert noch einmal. Der Timer gilt nur auf dem jeweiligen Gerät.
+Die App muss dafür offen sein (Hintergrund genügt), und Benachrichtigungen müssen im Browser und im Betriebssystem erlaubt sein.
+
 ## Wetter
 
 In der Tagesansicht steht unter dem Datum das Wetter am aktuellen Standort für Nacht (3 Uhr) 🌃, Morgen (8) 🌅, Mittag (13) 🕛, Abend (18) 🌇 und Nacht (23) 🌃, jeweils mit Wetter-Emoji und Temperatur. Beim Blättern zeigt jeder Tag seine Vorhersage, soweit Open-Meteo Daten hat (bis 16 Tage voraus, 3 Tage zurück).

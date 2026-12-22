@@ -11,6 +11,7 @@ import { today } from "@/lib/dates";
 import BacklogView from "./BacklogView";
 import DayView from "./DayView";
 import ConnectDialog from "./ConnectDialog";
+import MoveTimer from "./MoveTimer";
 import NotesView from "./NotesView";
 import MeditationPage from "./MeditationPage";
 import TrainingPage from "./TrainingPage";
@@ -127,6 +128,7 @@ export default function App() {
         <h1 className="text-xl font-semibold tracking-tight">El Mañana</h1>
         <div className="flex items-center gap-3">
           <SyncBadge />
+          <MoveTimer />
           <button
             type="button"
             onClick={() => setConnectOpen(true)}

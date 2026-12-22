@@ -59,6 +59,18 @@ self.addEventListener("message", (event) => {
   );
 });
 
+/** Klick auf eine Erinnerung (Bewegungs-Timer): offene App nach vorne holen, sonst öffnen. */
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  event.waitUntil(
+    (async () => {
+      const [client] = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      if (client) await client.focus();
+      else await self.clients.openWindow("/");
+    })(),
+  );
+});
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   if (request.method !== "GET") return;
