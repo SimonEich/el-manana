@@ -48,6 +48,27 @@ export function defaultExercises(key: string): Exercise[] {
   return trainingKind(key).exercises.map((e) => ({ ...e, value: null }));
 }
 
+/** Selbst angelegtes, wiederverwendbares Training. Der Name ist zugleich `kind` der Tages-Trainings. */
+export interface CustomTraining {
+  name: string;
+  exercises: Exercise[];
+}
+
+/** Schlüssel in user_settings: CustomTraining[]. Das Emoji steht wie bei allen Arten in training_emojis. */
+export const CUSTOM_TRAININGS_KEY = "custom_trainings";
+
+export function findCustomTraining(list: CustomTraining[], name: string): CustomTraining | undefined {
+  const n = name.trim().toLowerCase();
+  return list.find((t) => t.name.toLowerCase() === n);
+}
+
+/** Gleiche Übungen (Name, Einheit, Reihenfolge)? Eingetragene Werte zählen nicht. */
+export function sameExercises(a: Exercise[], b: Exercise[]): boolean {
+  return a.length === b.length && a.every((e, i) => e.name === b[i].name && e.unit === b[i].unit);
+}
+
+export const withoutValues = (list: Exercise[]): Exercise[] => list.map((e) => ({ name: e.name, unit: e.unit, value: null }));
+
 export const unitLabel = (unit: ExerciseUnit) => (unit === "reps" ? "Wdh." : "Min.");
 
 /** Emoji eines Trainings: eigenes, sonst das der Art. */

@@ -1,7 +1,7 @@
 import "server-only";
 import { addDays, isoWeek, isWeekend, weekDays } from "@/lib/dates";
 import { getAdmin } from "@/lib/server/admin";
-import { defaultExercises, findTrainingKind, trainingKind } from "@/lib/training";
+import { CUSTOM_TRAININGS_KEY, defaultExercises, findCustomTraining, findTrainingKind, trainingKind, withoutValues, type CustomTraining } from "@/lib/training";
 import { countryName, findCountry, flag } from "@/lib/countries";
 import { eventsByDay, loadEvents, type CalendarSource } from "@/lib/server/calendar";
 import { createHash } from "node:crypto";
@@ -522,6 +522,18 @@ export async function listWorkouts(ctx: Ctx, from: string, to: string) {
   };
 }
 
+/** Standard-Art, gespeichertes eigenes Training oder freier Name – mit Übungen und Emoji. */
+async function resolveTraining(ctx: Ctx, name: string) {
+  const [custom, emojis] = await Promise.all([
+    getSettingValue<CustomTraining[]>(ctx, CUSTOM_TRAININGS_KEY),
+    getSettingValue<Record<string, string>>(ctx, "training_emojis"),
+  ]);
+  const builtIn = findTrainingKind(name);
+  const saved = builtIn ? undefined : findCustomTraining(custom ?? [], name);
+  const key = builtIn?.key ?? saved?.name ?? name.trim();
+  return { key, emoji: emojis?.[key] ?? null, exercises: saved ? withoutValues(saved.exercises) : defaultExercises(key) };
+}
+
 /**
  * Training eines Tages setzen oder ändern. kind = Art (z. B. „Rücken“) oder eigener Name;
  * eine neue Art setzt die Übungen auf die Vorschläge zurück.
@@ -532,7 +544,8 @@ export async function setWorkout(
   changes: { kind?: string; done?: boolean; note?: string | null; exercises?: WorkoutRow["exercises"] },
 ) {
   const [before] = await workoutsBetween(ctx, day, day);
-  const kindKey = changes.kind ? (findTrainingKind(changes.kind)?.key ?? changes.kind.trim()) : undefined;
+  const picked = changes.kind ? await resolveTraining(ctx, changes.kind) : undefined;
+  const kindKey = picked?.key;
   if (!before && !kindKey) throw new Error(`Am ${day} ist noch kein Training eingetragen – gib eine Art an.`);
 
   const stamp = now();
@@ -544,14 +557,16 @@ export async function setWorkout(
         day,
         kind: kindKey!,
         done: false,
-        exercises: defaultExercises(kindKey!),
+        exercises: picked!.exercises,
         note: null,
+        emoji: picked!.emoji,
         updated_at: stamp,
         deleted_at: null,
       };
-  if (before && kindKey && kindKey !== before.kind) {
-    row.kind = kindKey;
-    row.exercises = defaultExercises(kindKey);
+  if (before && picked && picked.key !== before.kind) {
+    row.kind = picked.key;
+    row.emoji = picked.emoji;
+    row.exercises = picked.exercises;
     row.done = false;
   }
   if (changes.exercises) row.exercises = changes.exercises;
@@ -771,7 +786,7 @@ async function calendarByDay(ctx: Ctx, days: string[]) {
   }
 }
 
-type PlanEntry = { kind: string; exercises: WorkoutRow["exercises"] };
+type PlanEntry = { kind: string; emoji?: string | null; exercises: WorkoutRow["exercises"] };
 type TrainingPlan = Partial<Record<string, PlanEntry>>;
 const WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const PLAN_WEEKS = 12;
@@ -783,10 +798,12 @@ function isoWeekdayOf(day: string): number {
 
 export async function getTrainingPlan(ctx: Ctx) {
   const plan = (await getSettingValue<TrainingPlan>(ctx, "training_plan")) ?? {};
+  const custom = (await getSettingValue<CustomTraining[]>(ctx, CUSTOM_TRAININGS_KEY)) ?? [];
   return {
+    eigene_trainings: custom.map((t) => ({ name: t.name, uebungen: t.exercises.map((e) => e.name) })),
     wochenplan: WEEKDAYS.map((name, i) => {
       const e = plan[String(i + 1)];
-      return { wochentag: name, training: e ? `${trainingKind(e.kind).emoji} ${trainingKind(e.kind).label}` : null };
+      return { wochentag: name, training: e ? `${e.emoji || trainingKind(e.kind).emoji} ${trainingKind(e.kind).label}` : null };
     }),
     hinweis: "Plan-Trainings werden für die nächsten 12 Wochen automatisch eingetragen.",
   };
@@ -796,8 +813,8 @@ export async function getTrainingPlan(ctx: Ctx) {
 export async function setTrainingPlanDay(ctx: Ctx, weekday: number, kind: string | null) {
   const before = (await getSettingValue<TrainingPlan>(ctx, "training_plan")) ?? {};
   const plan: TrainingPlan = { ...before };
-  const key = kind ? (findTrainingKind(kind)?.key ?? kind.trim()) : null;
-  if (key) plan[String(weekday)] = { kind: key, exercises: defaultExercises(key) };
+  const picked = kind ? await resolveTraining(ctx, kind) : null;
+  if (picked) plan[String(weekday)] = { kind: picked.key, emoji: picked.emoji, exercises: picked.exercises };
   else delete plan[String(weekday)];
 
   const stamp = now();
@@ -827,15 +844,15 @@ export async function setTrainingPlanDay(ctx: Ctx, weekday: number, kind: string
   const changes: Record<string, unknown>[] = [];
   for (const w of all) {
     if (w.deleted_at || !w.from_plan || w.done || w.day < from || isoWeekdayOf(w.day) !== weekday) continue;
-    changes.push(key ? { ...w, kind: key, exercises: defaultExercises(key), updated_at: stamp } : { ...w, deleted_at: stamp, updated_at: stamp });
+    changes.push(picked ? { ...w, kind: picked.key, emoji: picked.emoji, exercises: picked.exercises, updated_at: stamp } : { ...w, deleted_at: stamp, updated_at: stamp });
   }
-  if (key) {
+  if (picked) {
     for (let d = from; d <= to; d = addDays(d, 1)) {
       if (isoWeekdayOf(d) !== weekday || live.has(d)) continue;
       const id = stableId(`${ctx.userId}:plan:${d}`);
       const old = byStableId.get(id);
       if (old && !old.from_plan) continue; // vom Nutzer entfernt
-      changes.push({ id, user_id: ctx.userId, day: d, kind: key, done: false, exercises: defaultExercises(key), note: null, from_plan: true, updated_at: stamp, deleted_at: null });
+      changes.push({ id, user_id: ctx.userId, day: d, kind: picked.key, emoji: picked.emoji, done: false, exercises: picked.exercises, note: null, from_plan: true, updated_at: stamp, deleted_at: null });
     }
   }
   for (const c of changes) delete c.synced_at;

@@ -55,6 +55,10 @@ Notizen durchsuchen/anlegen, letzte KI-Änderung rückgängig machen (`src/lib/m
 
 Abhaken geht nur bis heute; für kommende Tage lässt sich ein Training nur planen.
 
+**Eigene Trainings:** In der Auswahl „+ Neues Training“ (Name, Emoji, Übungen). Es bleibt unter „Eigene Trainings“ gespeichert;
+✏️ bearbeitet oder löscht es. Umbenennen gilt auch für vergangene Tage. Geänderte Übungen gelten für offene Tage ab heute und den Wochenplan,
+sofern sie dort nicht einzeln angepasst wurden. Löschen entfernt es nur aus der Auswahl. Gespeichert in `user_settings` (`custom_trainings`), keine Migration nötig.
+
 ## Meditation
 1. In Supabase `supabase/migrations/0004_meditation.sql` im SQL Editor ausführen.
 2. Auf der Tagesseite auf 🪷 tippen: Minuten wählen, Start. Am Ende ertönt ein Gong und der Tag wird als meditiert abgehakt.

@@ -7,16 +7,20 @@ import { formatDayLong, isoWeekday, WEEKDAY_NAMES, WEEKDAY_SHORT } from "@/lib/d
 import {
   canCheckOff,
   chooseWorkout,
+  deleteCustomTraining,
+  getCustomTrainings,
+  getTrainingEmojis,
   getTrainingPlan,
   moveExercise,
   removeWorkout,
+  saveCustomTraining,
   setExercises,
   setPlanDay,
   setTrainingEmoji,
   updateWorkout,
   workoutForDay,
 } from "@/lib/repo";
-import { TRAINING_KINDS, trainingKind, unitLabel, workoutEmoji } from "@/lib/training";
+import { findTrainingKind, sameExercises, TRAINING_KINDS, trainingKind, unitLabel, workoutEmoji, type CustomTraining } from "@/lib/training";
 import EmojiPicker from "./EmojiPicker";
 
 /** Button auf der Tagesseite: leer = Training wählen, sonst Emoji (ausgegraut bis abgehakt); grün, wenn erledigt. */
@@ -190,7 +194,24 @@ function KindPicker({
   onPick: (kind: string) => void;
   onCancel?: () => void;
 }) {
-  const [custom, setCustom] = useState("");
+  const saved = useLiveQuery(() => getCustomTrainings(), []);
+  const emojis = useLiveQuery(() => getTrainingEmojis(), []);
+  const [editing, setEditing] = useState<CustomTraining | "new" | null>(null);
+
+  if (editing) {
+    const training = editing === "new" ? null : editing;
+    return (
+      <TrainingEditor
+        training={training}
+        emoji={training ? (emojis?.[training.name] ?? null) : null}
+        onClose={() => setEditing(null)}
+        onSaved={(name) => {
+          setEditing(null);
+          if (!training) onPick(name); // neu angelegt: gleich für diesen Tag wählen
+        }}
+      />
+    );
+  }
 
   return (
     <section className="flex flex-col gap-4">
@@ -212,34 +233,239 @@ function KindPicker({
           </button>
         ))}
       </div>
-      <form
-        className="flex gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (custom.trim()) onPick(custom.trim());
-        }}
-      >
-        <input
-          value={custom}
-          onChange={(e) => setCustom(e.target.value)}
-          placeholder="Eigenes Training, z. B. Klettern"
-          maxLength={60}
-          className="min-w-0 flex-1 rounded-lg border border-neutral-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-orange-500 dark:border-neutral-700"
-        />
+      <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">Eigene Trainings</h2>
+      <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+        {(saved ?? []).map((t) => (
+          <div key={t.name} className="relative">
+            <button
+              type="button"
+              onClick={() => onPick(t.name)}
+              className={`flex h-full w-full flex-col items-center gap-1 rounded-xl border px-2 py-3 text-sm transition-colors hover:border-orange-500 hover:bg-orange-500/10 ${
+                current === t.name ? "border-orange-500 bg-orange-500/10" : "border-neutral-200 dark:border-neutral-800"
+              }`}
+            >
+              <span className="emoji text-3xl" aria-hidden>
+                {emojis?.[t.name] ?? trainingKind(t.name).emoji}
+              </span>
+              <span className="w-full break-words text-center">{t.name}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditing(t)}
+              aria-label={`${t.name} bearbeiten`}
+              title="Bearbeiten oder löschen"
+              className="absolute right-0 top-0 flex h-9 w-9 items-center justify-center rounded-lg text-sm hover:bg-neutral-200 dark:hover:bg-neutral-800"
+            >
+              ✏️
+            </button>
+          </div>
+        ))}
         <button
-          type="submit"
-          disabled={!custom.trim()}
-          className="rounded-lg bg-orange-600 px-3 py-2 text-sm font-medium text-white hover:bg-orange-700 disabled:opacity-40"
+          type="button"
+          onClick={() => setEditing("new")}
+          className="flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-neutral-400 px-2 py-3 text-sm text-neutral-500 transition-colors hover:border-orange-500 hover:text-orange-500 dark:border-neutral-600"
         >
-          Wählen
+          <span className="text-3xl font-light leading-9" aria-hidden>
+            +
+          </span>
+          Neues Training
         </button>
-      </form>
+      </div>
       {onCancel && (
         <button type="button" onClick={onCancel} className="self-start text-sm text-neutral-500 underline">
           Abbrechen
         </button>
       )}
     </section>
+  );
+}
+
+/** Eigenes Training anlegen, bearbeiten oder löschen. */
+function TrainingEditor({
+  training,
+  emoji: initialEmoji,
+  onClose,
+  onSaved,
+}: {
+  training: CustomTraining | null;
+  emoji: string | null;
+  onClose: () => void;
+  onSaved: (name: string) => void;
+}) {
+  const [name, setName] = useState(training?.name ?? "");
+  const [emoji, setEmoji] = useState(initialEmoji);
+  // Eigene IDs, damit die Eingabefelder beim Umbenennen und Verschieben erhalten bleiben
+  const [items, setItems] = useState(() => (training?.exercises ?? []).map((e) => ({ ...e, id: crypto.randomUUID() })));
+  const [draft, setDraft] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const withDraft = () => (draft.trim() ? [...items, { id: crypto.randomUUID(), name: draft.trim(), unit: "reps" as const, value: null }] : items);
+
+  function addDraft() {
+    setItems(withDraft());
+    setDraft("");
+  }
+
+  async function save() {
+    const exercises = withDraft()
+      .map((e) => ({ name: e.name.trim(), unit: e.unit, value: null }))
+      .filter((e) => e.name);
+    const problem = await saveCustomTraining(training?.name ?? null, { name, emoji, exercises });
+    if (problem) setError(problem);
+    else onSaved(name.trim());
+  }
+
+  return (
+    <section className="flex flex-col gap-4">
+      <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">{training ? "Training bearbeiten" : "Neues Training"}</h2>
+      <div className="flex items-center gap-3">
+        <EmojiPicker value={emoji ?? trainingKind(name).emoji} set="sport" size="text-4xl" label="Emoji für dieses Training wählen" onChange={setEmoji} />
+        <input
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            setError(null);
+          }}
+          autoFocus={!training}
+          placeholder="Name, z. B. Klettern"
+          aria-label="Name des Trainings"
+          maxLength={60}
+          className="min-w-0 flex-1 rounded-lg border border-neutral-300 bg-transparent px-3 py-2 outline-none focus:border-orange-500 dark:border-neutral-700"
+        />
+      </div>
+      {error && (
+        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+          {error}
+        </p>
+      )}
+      <div>
+        <h3 className="mb-2 text-sm font-medium text-neutral-500">Übungen</h3>
+        <SortableExercises
+          exercises={items}
+          onMove={(from, to) =>
+            setItems((list) => {
+              const next = [...list];
+              const [moved] = next.splice(from, 1);
+              next.splice(to, 0, moved);
+              return next;
+            })
+          }
+          renderRow={(ex, i, drag) => {
+            const id = items[i].id;
+            return (
+              <li
+                key={id}
+                style={drag.style}
+                className={`flex items-center gap-2 rounded-xl border bg-white px-2 py-2 dark:bg-neutral-950 ${
+                  drag.dragging ? "border-orange-500 shadow-lg" : "border-neutral-200 dark:border-neutral-800"
+                }`}
+              >
+                <button
+                  type="button"
+                  {...drag.handle}
+                  aria-label={`${ex.name} verschieben`}
+                  title="Ziehen zum Verschieben"
+                  className="cursor-grab touch-none select-none px-1 text-lg leading-none text-neutral-400 active:cursor-grabbing"
+                >
+                  ⋮⋮
+                </button>
+                <input
+                  value={ex.name}
+                  onChange={(e) => setItems((list) => list.map((x) => (x.id === id ? { ...x, name: e.target.value } : x)))}
+                  aria-label="Name der Übung"
+                  maxLength={80}
+                  className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setItems((list) => list.map((x) => (x.id === id ? { ...x, unit: x.unit === "reps" ? "min" : "reps" } : x)))}
+                  title="Zwischen Wiederholungen und Minuten wechseln"
+                  className="w-12 rounded-md px-1 py-1 text-xs text-neutral-500 hover:bg-neutral-200 dark:hover:bg-neutral-800"
+                >
+                  {unitLabel(ex.unit)}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setItems((list) => list.filter((x) => x.id !== id))}
+                  aria-label={`${ex.name} entfernen`}
+                  className="px-1 text-lg leading-none text-neutral-400 hover:text-red-600"
+                >
+                  ×
+                </button>
+              </li>
+            );
+          }}
+        />
+        <div className="mt-2 flex gap-2">
+          <input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") addDraft();
+            }}
+            placeholder="Übung hinzufügen"
+            aria-label="Übung hinzufügen"
+            maxLength={80}
+            className="min-w-0 flex-1 rounded-lg border border-dashed border-neutral-300 bg-transparent px-3 py-2 text-sm outline-none focus:border-orange-500 dark:border-neutral-700"
+          />
+          <button
+            type="button"
+            onClick={addDraft}
+            disabled={!draft.trim()}
+            className="rounded-lg px-3 py-2 text-sm font-medium text-orange-700 hover:bg-orange-500/10 disabled:opacity-40 dark:text-orange-400"
+          >
+            + Hinzufügen
+          </button>
+        </div>
+      </div>
+      <div className="flex items-center gap-4">
+        <button
+          type="button"
+          onClick={() => void save()}
+          disabled={!name.trim()}
+          className="rounded-lg bg-orange-600 px-4 py-2 text-sm font-medium text-white hover:bg-orange-700 disabled:opacity-40"
+        >
+          {training ? "Speichern" : "Speichern und wählen"}
+        </button>
+        <button type="button" onClick={onClose} className="text-sm text-neutral-500 underline">
+          Abbrechen
+        </button>
+        {training && (
+          <button
+            type="button"
+            onClick={async () => {
+              if (!confirm(`„${training.name}“ löschen? Bereits eingetragene Tage und der Wochenplan bleiben erhalten.`)) return;
+              await deleteCustomTraining(training.name);
+              onClose();
+            }}
+            className="ml-auto text-sm text-red-600 hover:underline dark:text-red-400"
+          >
+            Löschen
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** Bei eigenen Trainings: die Übungen dieses Tages als Vorlage sichern, wenn sie abweichen. */
+function SaveAsTemplate({ workout }: { workout: Workout }) {
+  const saved = useLiveQuery(() => getCustomTrainings(), []);
+  if (!saved || findTrainingKind(workout.kind)) return null;
+  const template = saved.find((t) => t.name === workout.kind);
+  const exercises = workout.exercises ?? [];
+  if (template && sameExercises(template.exercises, exercises)) return null;
+  return (
+    <button
+      type="button"
+      onClick={async () => {
+        const problem = await saveCustomTraining(template ? workout.kind : null, { name: workout.kind, emoji: workout.emoji ?? null, exercises });
+        if (problem) alert(problem);
+      }}
+      className="mt-3 text-sm text-orange-700 underline dark:text-orange-400"
+    >
+      {template ? `💾 Übungen für „${workout.kind}“ übernehmen` : "💾 Training zum Wiederverwenden speichern"}
+    </button>
   );
 }
 
@@ -314,6 +540,7 @@ function WorkoutDetail({ workout, onChange, onRemoved }: { workout: Workout; onC
             )}
           />
           <AddExercise onAdd={(name) => setExercises(workout.id, [...exercises, { name, unit: "reps", value: null }])} />
+          <SaveAsTemplate workout={workout} />
         </section>
       )}
 

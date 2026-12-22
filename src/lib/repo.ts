@@ -1,6 +1,6 @@
 import { db, newId, nowIso, stableId, type Project, type ProjectItem, type ProjectItemKind, type Exercise, type Note, type Task, type TaskSize, type Location, type Meditation, type Topic, type Workout } from "./db";
 import { addDays, isoWeekday, isWeekend, today } from "./dates";
-import { defaultExercises } from "./training";
+import { CUSTOM_TRAININGS_KEY, defaultExercises, findCustomTraining, findTrainingKind, sameExercises, withoutValues, type CustomTraining } from "./training";
 import { requestSync } from "./sync";
 
 export const MAX_TASKS_PER_DAY = 3;
@@ -345,15 +345,17 @@ export async function workoutsBetween(from: string, to: string): Promise<Map<str
 export async function chooseWorkout(day: string, kind: string): Promise<Workout> {
   const existing = await workoutForDay(day);
   const emoji = (await getTrainingEmojis())[kind] ?? null;
+  const saved = (await getCustomTrainings()).find((t) => t.name === kind);
+  const exercises = saved ? withoutValues(saved.exercises) : defaultExercises(kind);
   const row: Workout = existing
-    ? { ...existing, kind, emoji, done: false, exercises: defaultExercises(kind), from_plan: false, ...stamp() }
+    ? { ...existing, kind, emoji, done: false, exercises, from_plan: false, ...stamp() }
     : {
         id: newId(),
         user_id: uid(),
         day,
         kind,
         done: false,
-        exercises: defaultExercises(kind),
+        exercises,
         note: null,
         emoji,
         from_plan: false,
@@ -656,6 +658,75 @@ export async function setTrainingEmoji(workout: Workout, emoji: string | null) {
   }
   if (changed) await setSetting(PLAN_KEY, plan);
   requestSync();
+}
+
+// ---------------------------------------------------------------------------
+// Eigene Trainings (gespeichert und wiederverwendbar)
+// ---------------------------------------------------------------------------
+
+export async function getCustomTrainings(): Promise<CustomTraining[]> {
+  return (await getSetting<CustomTraining[]>(CUSTOM_TRAININGS_KEY)) ?? [];
+}
+
+/**
+ * Eigenes Training anlegen (oldName = null) oder ändern. Gibt bei ungültigem Namen eine Meldung zurück.
+ * Beim Umbenennen ziehen alle Tage und der Wochenplan mit. Neue Übungen gelten auch für offene Tage
+ * ab heute und den Wochenplan, sofern sie dort noch der alten Vorlage entsprechen.
+ */
+export async function saveCustomTraining(
+  oldName: string | null,
+  next: { name: string; emoji: string | null; exercises: Exercise[] },
+): Promise<string | null> {
+  const name = next.name.trim();
+  if (!name) return "Gib dem Training einen Namen.";
+  if (findTrainingKind(name)) return `„${name}“ gibt es schon als Standard-Training.`;
+  const list = await getCustomTrainings();
+  const clash = findCustomTraining(list, name);
+  if (clash && clash.name !== oldName) return `„${clash.name}“ gibt es schon.`;
+
+  const from = oldName ?? name;
+  const old = list.find((t) => t.name === from);
+  const exercises = withoutValues(next.exercises);
+  const entry: CustomTraining = { name, exercises };
+  await setSetting(CUSTOM_TRAININGS_KEY, old ? list.map((t) => (t === old ? entry : t)) : [...list, entry]);
+
+  const emojis = { ...(await getTrainingEmojis()) };
+  delete emojis[from];
+  if (next.emoji) emojis[name] = next.emoji;
+  await setSetting(EMOJI_KEY, emojis);
+
+  const plan = await getTrainingPlan();
+  const planned = Object.values(plan).filter((e) => e?.kind === from);
+  for (const e of planned) {
+    if (!e) continue;
+    e.kind = name;
+    e.emoji = next.emoji;
+    if (old && sameExercises(e.exercises, old.exercises)) e.exercises = exercises;
+  }
+  if (planned.length) await setSetting(PLAN_KEY, plan);
+
+  const t = today();
+  const rows = (await db.workouts.where("user_id").equals(uid()).toArray()).filter((w) => !w.deleted_at && w.kind === from);
+  await db.transaction("rw", db.workouts, async () => {
+    for (const w of rows) {
+      const patch: Partial<Workout> = {};
+      if (w.kind !== name) patch.kind = name;
+      if (w.day >= t) {
+        if ((w.emoji ?? null) !== next.emoji) patch.emoji = next.emoji;
+        const current = w.exercises ?? [];
+        const untouched = !w.done && current.every((e) => e.value === null);
+        if (old && untouched && sameExercises(current, old.exercises) && !sameExercises(current, exercises)) patch.exercises = exercises;
+      }
+      if (Object.keys(patch).length) await db.workouts.update(w.id, { ...patch, ...stamp() });
+    }
+  });
+  requestSync();
+  return null;
+}
+
+/** Aus der Auswahl löschen. Bereits eingetragene Tage und der Wochenplan bleiben. */
+export async function deleteCustomTraining(name: string) {
+  await setSetting(CUSTOM_TRAININGS_KEY, (await getCustomTrainings()).filter((t) => t.name !== name));
 }
 
 // ---------------------------------------------------------------------------
