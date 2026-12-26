@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from "dexie";
+import type { Link } from "./links";
 
 /**
  * Lokale Datenbank (IndexedDB). Die UI liest und schreibt nur hier;
@@ -40,6 +41,7 @@ export interface Task extends SyncFields {
   project_id?: string | null;
   /** YYYY-MM-DD, bis wann die Aufgabe erledigt sein muss */
   deadline?: string | null;
+  links?: Link[] | null;
 }
 
 export interface Note extends SyncFields {
@@ -50,6 +52,7 @@ export interface Note extends SyncFields {
   /** gesetzt = archiviert (Notizen werden nicht gelöscht) */
   archived_at?: string | null;
   project_id?: string | null;
+  links?: Link[] | null;
 }
 
 export interface NoteImage extends SyncFields {

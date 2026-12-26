@@ -129,6 +129,15 @@ Einmalig `supabase/migrations/0008_task_deadline.sql` im Supabase-SQL-Editor aus
 - Ein Klick auf die Anzeige ändert die Deadline, ⋯ → „Deadline entfernen“ löscht sie.
 - Connector: `create_task` und `update_task` nehmen `deadline` (bei `update_task` entfernt `null` sie).
 
+## Links an Aufgaben und Notizen
+
+Einmalig `supabase/migrations/0009_links.sql` im Supabase-SQL-Editor ausführen.
+
+- **Aufgaben:** Adresse einfach mit in den Titel einfügen – sie wird abgetrennt und als Button angezeigt. Oder ⋯ → „🔗 Link …“ mit eigenem Namen.
+- **Notizen:** Eine Adresse einfügen oder „🔗 Link“ antippen. Adressen mitten im Text bleiben stehen und erscheinen zusätzlich als Button.
+- Bekannte Dienste (Google Sheets, Docs, Drive, GitHub …) bekommen automatisch Name und Emoji; umbenennen und entfernen im selben Menü.
+- Connector: `create_task`, `update_task`, `add_note`, `update_note` nehmen `links` (`url`, `label`).
+
 ## Bewegungs-Timer
 
 Oben auf ⏱️ tippen, Minuten wählen, Start. Nach Ablauf kommt eine stille Benachrichtigung (kein Ton) und ein Hinweis in der App:

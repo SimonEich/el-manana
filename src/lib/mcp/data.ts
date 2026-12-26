@@ -1,6 +1,7 @@
 import "server-only";
 import { addDays, isoWeek, isWeekend, weekDays } from "@/lib/dates";
 import { getAdmin } from "@/lib/server/admin";
+import { linkLabel, mergeLinks, splitLinks, type Link } from "@/lib/links";
 import { CUSTOM_TRAININGS_KEY, defaultExercises, findCustomTraining, findTrainingKind, trainingKind, withoutValues, type CustomTraining } from "@/lib/training";
 import { countryName, findCountry, flag } from "@/lib/countries";
 import { eventsByDay, loadEvents, type CalendarSource } from "@/lib/server/calendar";
@@ -33,6 +34,7 @@ export interface TaskRow {
   deleted_at: string | null;
   project_id?: string | null;
   deadline?: string | null;
+  links?: Link[] | null;
 }
 
 interface NoteRow {
@@ -44,7 +46,10 @@ interface NoteRow {
   position: number;
   updated_at: string;
   deleted_at: string | null;
+  links?: Link[] | null;
 }
+
+const linkView = (links?: Link[] | null) => (links?.length ? links.map((l) => ({ name: linkLabel(l), url: l.url })) : undefined);
 
 /** "Heute" in der Zeitzone des Nutzers (Server läuft in UTC). */
 export function todayIn(timeZone = process.env.APP_TIMEZONE || "Europe/Zurich"): string {
@@ -145,6 +150,7 @@ export function view(t: TaskRow) {
     urspruenglich_geplant: t.origin_day && t.origin_day !== t.day ? t.origin_day : undefined,
     projekt_id: t.project_id ?? undefined,
     deadline: t.deadline ?? undefined,
+    links: linkView(t.links),
   };
 }
 
@@ -241,10 +247,10 @@ export async function searchNotes(
   const needle = opts.query?.trim().toLowerCase();
   const topic = opts.topic?.trim().toLowerCase();
   return (data ?? [])
-    .map((n) => ({ id: n.id as string, tag: n.day as string, thema: names.get(n.topic_id as string) ?? null, text: n.content as string }))
-    .filter((n) => n.text.trim() !== "")
+    .map((n) => ({ id: n.id as string, tag: n.day as string, thema: names.get(n.topic_id as string) ?? null, text: n.content as string, links: linkView(n.links) }))
+    .filter((n) => n.text.trim() !== "" || n.links)
     .filter((n) => !topic || (n.thema ?? "").toLowerCase() === topic)
-    .filter((n) => !needle || n.text.toLowerCase().includes(needle) || (n.thema ?? "").toLowerCase().includes(needle))
+    .filter((n) => !needle || n.text.toLowerCase().includes(needle) || JSON.stringify(n.links ?? []).toLowerCase().includes(needle) || (n.thema ?? "").toLowerCase().includes(needle))
     .slice(0, opts.limit);
 }
 
@@ -289,13 +295,16 @@ export async function createTask(
   size: Size | null,
   projectId: string | null = null,
   deadline: string | null = null,
+  extraLinks: Link[] = [],
 ) {
+  const split = splitLinks(title);
+  const links = mergeLinks(extraLinks, split.links);
   if (projectId) await getProjectRow(ctx, projectId);
   const id = crypto.randomUUID();
   const base = {
     id,
     user_id: ctx.userId,
-    title: title.trim(),
+    title: split.text,
     status: "open",
     size,
     size_source: size ? "ai" : null,
@@ -307,6 +316,7 @@ export async function createTask(
     deleted_at: null,
     ...(projectId ? { project_id: projectId } : {}),
     ...(deadline ? { deadline } : {}),
+    ...(links.length ? { links } : {}),
   };
   const { data, error } = await ctx.db.from("tasks").insert(base).select("*").single();
   if (error) throw error;
@@ -326,12 +336,17 @@ export async function createTask(
 export async function updateTask(
   ctx: Ctx,
   id: string,
-  changes: { title?: string; size?: Size | null; status?: "open" | "done"; deadline?: string | null },
+  changes: { title?: string; size?: Size | null; status?: "open" | "done"; deadline?: string | null; links?: Link[] },
 ) {
   const before = await getTask(ctx, id);
   const patch: Partial<TaskRow> = { updated_at: now() };
   if (changes.deadline !== undefined) patch.deadline = changes.deadline;
-  if (changes.title !== undefined) patch.title = changes.title.trim();
+  if (changes.links !== undefined) patch.links = changes.links;
+  if (changes.title !== undefined) {
+    const split = splitLinks(changes.title);
+    patch.title = split.text;
+    if (split.links.length) patch.links = mergeLinks(patch.links ?? before.links, split.links);
+  }
   if (changes.status !== undefined) patch.status = changes.status;
   if (changes.size !== undefined) {
     patch.size = changes.size;
@@ -376,7 +391,7 @@ async function ensureTopic(ctx: Ctx, name: string): Promise<string> {
   return row.id;
 }
 
-export async function addNote(ctx: Ctx, day: string, content: string, topic?: string, projectId?: string | null) {
+export async function addNote(ctx: Ctx, day: string, content: string, topic?: string, projectId?: string | null, links: Link[] = []) {
   const topicId = topic?.trim() ? await ensureTopic(ctx, topic) : null;
   if (projectId) await getProjectRow(ctx, projectId);
   const row: NoteRow & { project_id?: string } = {
@@ -389,6 +404,7 @@ export async function addNote(ctx: Ctx, day: string, content: string, topic?: st
     updated_at: now(),
     deleted_at: null,
     ...(projectId ? { project_id: projectId } : {}),
+    ...(links.length ? { links } : {}),
   };
   const { error } = await ctx.db.from("notes").insert(row);
   if (error) throw error;
@@ -400,7 +416,7 @@ export async function addNote(ctx: Ctx, day: string, content: string, topic?: st
 export async function updateNote(
   ctx: Ctx,
   id: string,
-  changes: { content?: string; append?: string; topic?: string | null; day?: string; project_id?: string | null; archived?: boolean },
+  changes: { content?: string; append?: string; topic?: string | null; day?: string; project_id?: string | null; archived?: boolean; links?: Link[] },
 ) {
   const { data: before, error: e0 } = await ctx.db
     .from("notes")
@@ -442,6 +458,10 @@ export async function updateNote(
     patch.archived_at = changes.archived ? now() : null;
     what.push(changes.archived ? "archiviert" : "wiederhergestellt");
   }
+  if (changes.links !== undefined) {
+    patch.links = changes.links;
+    what.push("Links geändert");
+  }
   if (what.length === 0) throw new Error("Nichts zu ändern angegeben.");
 
   const { data, error } = await ctx.db.from("notes").update(patch).eq("user_id", ctx.userId).eq("id", id).select("*").single();
@@ -458,6 +478,7 @@ export async function updateNote(
     projekt_id: row.project_id ?? null,
     archiviert: Boolean(row.archived_at),
     text: row.content,
+    links: linkView(row.links),
     geaendert: what,
   };
 }

@@ -1,11 +1,14 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { db, type Note, type NoteImage } from "@/lib/db";
-import { addImage, allProjects, allTopics, archiveNote, deleteImage, deleteNote, ensureTopic, moveNote, setNoteProject, updateNote } from "@/lib/repo";
+import { addImage, allProjects, allTopics, archiveNote, deleteImage, deleteNote, ensureTopic, moveNote, setNoteLinks, setNoteProject, updateNote } from "@/lib/repo";
 import { formatDayShort } from "@/lib/dates";
+import { linksIn, mergeLinks, normalizeUrl } from "@/lib/links";
 import { loadImageBlob } from "@/lib/sync";
+import { LinkButtons, LinkEditor } from "./Links";
+import { useDismiss } from "./useDismiss";
 
 const SAVE_DELAY_MS = 500;
 
@@ -32,6 +35,11 @@ export default function NoteCard({
   const [content, setContent] = useState(note.content);
   const [prevContent, setPrevContent] = useState(note.content);
   const [editing, setEditing] = useState(false);
+  const [linksOpen, setLinksOpen] = useState(false);
+  const linksRef = useRef<HTMLDivElement>(null);
+  const closeLinks = useCallback(() => setLinksOpen(false), []);
+  useDismiss(linksRef, linksOpen, closeLinks);
+  const isEmpty = content.trim() === "" && !images?.length && !note.links?.length;
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const textRef = useRef<HTMLTextAreaElement>(null);
 
@@ -78,7 +86,15 @@ export default function NoteCard({
       .filter((item) => item.kind === "file" && item.type.startsWith("image/"))
       .map((item) => item.getAsFile())
       .filter((f): f is File => f !== null);
-    if (files.length === 0) return;
+    if (files.length === 0) {
+      // Nur eine Adresse eingefügt: als Link-Button anhängen statt als langer Text
+      const text = e.clipboardData.getData("text/plain").trim();
+      const url = /^https?:\/\//i.test(text) ? normalizeUrl(text) : null;
+      if (!url) return;
+      e.preventDefault();
+      void setNoteLinks(note.id, mergeLinks(note.links, [{ url }]));
+      return;
+    }
     e.preventDefault();
     files.forEach((f) => void addImage(note.id, f));
   }
@@ -109,14 +125,14 @@ export default function NoteCard({
           type="button"
           onClick={() => {
             // Leere Notizen verschwinden ganz, alles andere kommt ins Archiv (Notizen → Archiv).
-            if (content.trim() === "" && !images?.length) void deleteNote(note.id);
+            if (isEmpty) void deleteNote(note.id);
             else void archiveNote(note.id);
           }}
           title="Ins Archiv (wiederherstellbar unter Notizen → Archiv)"
           aria-label="Notiz archivieren"
           className="rounded-md px-2 py-1 text-xs text-neutral-400 hover:bg-neutral-100 hover:text-neutral-700 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
         >
-          {content.trim() === "" && !images?.length ? "Entfernen" : "Archivieren"}
+          {isEmpty ? "Entfernen" : "Archivieren"}
         </button>
         {onDone && (
           <button
@@ -143,6 +159,25 @@ export default function NoteCard({
         rows={3}
         className="block min-h-20 w-full resize-none bg-transparent leading-relaxed [field-sizing:content] placeholder:text-neutral-400 focus:outline-none"
       />
+
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <LinkButtons links={mergeLinks(note.links, linksIn(content))} />
+        <div ref={linksRef} className="relative">
+          <button
+            type="button"
+            onClick={() => setLinksOpen((o) => !o)}
+            aria-expanded={linksOpen}
+            className="rounded-lg px-2 py-1 text-xs text-neutral-500 hover:bg-neutral-100 hover:text-neutral-800 dark:hover:bg-neutral-800 dark:hover:text-neutral-200"
+          >
+            {note.links?.length ? "✏️ Links" : "🔗 Link"}
+          </button>
+          {linksOpen && (
+            <div className="absolute left-0 z-20 mt-1 w-72 rounded-xl border border-black/10 bg-white shadow-lg dark:border-white/10 dark:bg-neutral-900">
+              <LinkEditor links={note.links ?? []} onChange={(links) => void setNoteLinks(note.id, links)} />
+            </div>
+          )}
+        </div>
+      </div>
 
       {images && images.length > 0 && (
         <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">

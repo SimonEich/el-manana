@@ -1,6 +1,7 @@
 import { db, newId, nowIso, stableId, type Project, type ProjectItem, type ProjectItemKind, type Exercise, type Note, type Task, type TaskSize, type Location, type Meditation, type Topic, type Workout } from "./db";
 import { addDays, isoWeekday, isWeekend, today } from "./dates";
 import { CUSTOM_TRAININGS_KEY, defaultExercises, findCustomTraining, findTrainingKind, sameExercises, withoutValues, type CustomTraining } from "./training";
+import { mergeLinks, splitLinks, type Link } from "./links";
 import { requestSync } from "./sync";
 
 export const MAX_TASKS_PER_DAY = 3;
@@ -41,7 +42,7 @@ async function freeSlot(day: string): Promise<number | null> {
  * Rückgabe: wo die Aufgabe gelandet ist.
  */
 export async function addTask(title: string, day: string | null, projectId: string | null = null): Promise<"day" | "backlog"> {
-  const clean = title.trim();
+  const { text: clean, links } = splitLinks(title); // Adressen im Titel werden zu Link-Buttons
   if (!clean) return "backlog";
   return db.transaction("rw", db.tasks, async () => {
     const slot = day ? await freeSlot(day) : null;
@@ -58,6 +59,7 @@ export async function addTask(title: string, day: string | null, projectId: stri
       origin_day: onDay ? day : null,
       position: Date.now(),
       project_id: projectId,
+      ...(links.length ? { links } : {}),
       deleted_at: null,
       ...stamp(),
     });
@@ -73,6 +75,25 @@ export async function updateTask(
   const extra: Partial<Task> = {};
   if ("size" in changes) extra.size_source = changes.size ? "user" : null;
   await db.tasks.update(id, { ...changes, ...extra, ...stamp() });
+  requestSync();
+}
+
+/** Titel speichern; Adressen darin werden abgetrennt und als Links angehängt. */
+export async function setTaskTitle(task: Task, title: string): Promise<string> {
+  const { text, links } = splitLinks(title);
+  if (!text) return task.title;
+  await db.tasks.update(task.id, { title: text, ...(links.length ? { links: mergeLinks(task.links, links) } : {}), ...stamp() });
+  requestSync();
+  return text;
+}
+
+export async function setTaskLinks(id: string, links: Link[]) {
+  await db.tasks.update(id, { links, ...stamp() });
+  requestSync();
+}
+
+export async function setNoteLinks(id: string, links: Link[]) {
+  await db.notes.update(id, { links, ...stamp() });
   requestSync();
 }
 

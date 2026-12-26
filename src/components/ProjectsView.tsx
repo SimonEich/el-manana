@@ -19,7 +19,9 @@ import {
   updateProject,
   updateProjectItem,
 } from "@/lib/repo";
+import { linksIn, mergeLinks } from "@/lib/links";
 import EmojiPicker from "./EmojiPicker";
+import { LinkButtons } from "./Links";
 
 export const ITEM_EMOJI: Record<ProjectItemKind, string> = { milestone: "🏁", event: "📅" };
 
@@ -232,7 +234,10 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
           {[...openTasks, ...doneTasks].map((task) => (
             <li key={task.id} className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={task.status === "done"} onChange={() => void toggleTask(task)} aria-label={task.title} className="h-4 w-4 accent-orange-600" />
-              <span className={`min-w-0 flex-1 [overflow-wrap:anywhere] ${task.status === "done" ? "text-neutral-400 line-through" : ""}`}>{task.title}</span>
+              <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+                <span className={`[overflow-wrap:anywhere] ${task.status === "done" ? "text-neutral-400 line-through" : ""}`}>{task.title}</span>
+                <LinkButtons links={mergeLinks(task.links, linksIn(task.title))} />
+              </div>
               {task.day ? (
                 <button type="button" onClick={() => onOpenDay(task.day!)} className="shrink-0 text-xs text-orange-700 hover:underline dark:text-orange-400">
                   {formatDayShort(task.day)}
@@ -269,7 +274,8 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
               <button type="button" onClick={() => onOpenDay(n.day)} className="mb-1 text-xs font-medium text-orange-700 hover:underline dark:text-orange-400">
                 {formatDayShort(n.day)} →
               </button>
-              <p className="line-clamp-4 whitespace-pre-wrap">{n.content || "(leer)"}</p>
+              <p className="mb-1 line-clamp-4 whitespace-pre-wrap">{n.content || (n.links?.length ? "" : "(leer)")}</p>
+              <LinkButtons links={mergeLinks(n.links, linksIn(n.content))} />
             </li>
           ))}
         </ul>

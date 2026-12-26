@@ -1,10 +1,12 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Task, TaskSize } from "@/lib/db";
 import { addDays, formatDayShort, today } from "@/lib/dates";
-import { allProjects, deleteTask, moveTask, setTaskDeadline, setTaskProject, setTaskSize, toggleTask, updateTask } from "@/lib/repo";
+import { allProjects, deleteTask, moveTask, setTaskDeadline, setTaskLinks, setTaskProject, setTaskSize, setTaskTitle, toggleTask } from "@/lib/repo";
+import { linksIn } from "@/lib/links";
+import { LinkButtons, LinkEditor } from "./Links";
 import { useDismiss } from "./useDismiss";
 
 const SIZES: TaskSize[] = ["S", "M", "L"];
@@ -23,6 +25,7 @@ export default function TaskRow({
   const [prevTitle, setPrevTitle] = useState(task.title);
   const [menuOpen, setMenuOpen] = useState(false);
   const [projectMenu, setProjectMenu] = useState(false);
+  const [linkMenu, setLinkMenu] = useState(false);
   const projects = useLiveQuery(() => allProjects(), []);
   const project = projects?.find((p) => p.id === task.project_id);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -44,8 +47,13 @@ export default function TaskRow({
   const closeMenu = useCallback(() => {
     setMenuOpen(false);
     setProjectMenu(false);
+    setLinkMenu(false);
   }, []);
   useDismiss(menuRef, menuOpen, closeMenu);
+  // Adresse im gespeicherten Titel (ältere Aufgaben): abtrennen und als Link anhängen.
+  useEffect(() => {
+    if (linksIn(task.title).length > 0) void setTaskTitle(task, task.title);
+  }, [task]);
   const done = task.status === "done";
 
   // Änderungen von anderen Geräten übernehmen.
@@ -55,9 +63,8 @@ export default function TaskRow({
   }
 
   function saveTitle() {
-    const clean = title.trim();
-    if (!clean) setTitle(task.title);
-    else if (clean !== task.title) void updateTask(task.id, { title: clean });
+    if (!title.trim()) setTitle(task.title);
+    else if (title.trim() !== task.title) void setTaskTitle(task, title).then(setTitle);
   }
 
   async function move(target: string | null) {
@@ -96,6 +103,7 @@ export default function TaskRow({
           aria-label="Titel"
           className={`w-full min-w-0 resize-none overflow-hidden bg-transparent leading-snug focus:outline-none ${done ? "text-neutral-400 line-through" : ""}`}
         />
+        <LinkButtons links={task.links ?? []} />
         {task.deadline && <DeadlineChip taskId={task.id} deadline={task.deadline} done={done} />}
       </div>
 
@@ -120,7 +128,7 @@ export default function TaskRow({
       <div ref={menuRef} className="relative shrink-0">
         <button
           type="button"
-          onClick={() => setMenuOpen((o) => !o)}
+          onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))}
           aria-label="Aktionen"
           aria-expanded={menuOpen}
           className="flex h-7 w-7 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-800"
@@ -156,9 +164,15 @@ export default function TaskRow({
             )}
           </div>
         )}
-        {menuOpen && !projectMenu && (
+        {menuOpen && linkMenu && (
+          <div className="absolute right-0 z-10 mt-1 w-72 rounded-xl border border-black/10 bg-white shadow-lg dark:border-white/10 dark:bg-neutral-900">
+            <LinkEditor links={task.links ?? []} onChange={(links) => void setTaskLinks(task.id, links)} />
+          </div>
+        )}
+        {menuOpen && !projectMenu && !linkMenu && (
           <div className="absolute right-0 z-10 mt-1 w-44 overflow-hidden rounded-xl border border-black/10 bg-white text-sm shadow-lg dark:border-white/10 dark:bg-neutral-900">
             <MenuItem onClick={() => setProjectMenu(true)}>📁 Projekt …</MenuItem>
+            <MenuItem onClick={() => setLinkMenu(true)}>🔗 {task.links?.length ? "Links bearbeiten" : "Link …"}</MenuItem>
             <DeadlinePicker
               value={task.deadline ?? null}
               onPick={(d) => {

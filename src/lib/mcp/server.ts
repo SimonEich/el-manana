@@ -7,6 +7,9 @@ import { TRAINING_KINDS } from "@/lib/training";
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Datum im Format JJJJ-MM-TT");
 const size = z.enum(["S", "M", "L"]);
 const id = z.string().uuid();
+const links = z
+  .array(z.object({ url: z.string().max(2000).regex(/^https?:\/\//i, "Nur http(s)-Adressen"), label: z.string().max(80).optional().describe("Kurzer Name für den Button") }))
+  .max(20);
 
 const INSTRUCTIONS = `El Mañana ist die Tagesplanung des Nutzers: pro Tag höchstens 3 Hauptaufgaben ("3 Main Tasks"), dazu Notizen mit Themen.
 Regeln:
@@ -99,10 +102,11 @@ export function mcpHandlerFor(userId: string) {
             size: size.optional(),
             project_id: id.optional().describe("Projekt, zu dem die Aufgabe gehört"),
             deadline: date.optional().describe("Bis wann die Aufgabe erledigt sein muss"),
+            links: links.optional().describe("Links, werden als Buttons angezeigt (nicht in den Titel schreiben)"),
           }),
         },
-        ({ title, day, size: s, project_id, deadline }) =>
-          run((ctx) => data.createTask(ctx, title, day ?? null, s ?? null, project_id ?? null, deadline ?? null)),
+        ({ title, day, size: s, project_id, deadline, links: l }) =>
+          run((ctx) => data.createTask(ctx, title, day ?? null, s ?? null, project_id ?? null, deadline ?? null, l)),
       );
 
       server.registerTool(
@@ -116,9 +120,11 @@ export function mcpHandlerFor(userId: string) {
             size: size.nullable().optional(),
             status: z.enum(["open", "done"]).optional(),
             deadline: date.nullable().optional().describe("Bis wann die Aufgabe erledigt sein muss; null entfernt die Deadline"),
+            links: links.optional().describe("Ersetzt alle Links der Aufgabe; [] entfernt sie"),
           }),
         },
-        ({ id: taskId, title, size: s, status, deadline }) => run((ctx) => data.updateTask(ctx, taskId, { title, size: s, status, deadline })),
+        ({ id: taskId, title, size: s, status, deadline, links: l }) =>
+          run((ctx) => data.updateTask(ctx, taskId, { title, size: s, status, deadline, links: l })),
       );
 
       server.registerTool(
@@ -169,9 +175,10 @@ export function mcpHandlerFor(userId: string) {
             content: z.string().min(1).max(20000),
             topic: z.string().max(100).optional(),
             project_id: id.optional().describe("Projekt, zu dem die Notiz gehört"),
+            links: links.optional().describe("Links, werden als Buttons angezeigt"),
           }),
         },
-        ({ day, content, topic, project_id }) => run((ctx) => data.addNote(ctx, day, content, topic, project_id ?? null)),
+        ({ day, content, topic, project_id, links: l }) => run((ctx) => data.addNote(ctx, day, content, topic, project_id ?? null, l)),
       );
 
       server.registerTool(
@@ -191,6 +198,7 @@ export function mcpHandlerFor(userId: string) {
             day: date.optional(),
             project_id: id.nullable().optional(),
             archived: z.boolean().optional(),
+            links: links.optional().describe("Ersetzt alle Links der Notiz; [] entfernt sie"),
           }),
         },
         ({ id: noteId, ...changes }) => run((ctx) => data.updateNote(ctx, noteId, changes)),

@@ -6,9 +6,14 @@ import { db, type Note, type NoteImage } from "@/lib/db";
 import { formatDayShort } from "@/lib/dates";
 import { allNotes, allTopics, archiveNote, archivedNotes, deleteTopic, renameTopic, restoreNote } from "@/lib/repo";
 import NoteCard, { ImageThumb } from "./NoteCard";
+import { linkLabel, linksIn, mergeLinks } from "@/lib/links";
+import { LinkButtons } from "./Links";
 import { useDismiss } from "./useDismiss";
 
 const NO_TOPIC = "__ohne__";
+
+/** Text und Links einer Notiz für die Suche. */
+const searchText = (n: Note) => [n.content, ...(n.links ?? []).flatMap((l) => [linkLabel(l), l.url])].join("\n").toLowerCase();
 
 /** Alle Notizen nach Themen gruppiert, mit Volltextsuche. Bearbeitet wird am jeweiligen Tag. */
 export default function NotesView({ onOpenDay }: { onOpenDay: (day: string) => void }) {
@@ -32,11 +37,11 @@ export default function NotesView({ onOpenDay }: { onOpenDay: (day: string) => v
   const q = query.trim().toLowerCase();
   const visible = notes.filter((n) => {
     if (n.id === editingId) return true;
-    if (n.content.trim() === "" && !imagesByNote.has(n.id)) return false;
+    if (n.content.trim() === "" && !imagesByNote.has(n.id) && !n.links?.length) return false;
     const key = n.topic_id && topicName.has(n.topic_id) ? n.topic_id : NO_TOPIC;
     if (topicFilter && key !== topicFilter) return false;
     if (!q) return true;
-    return n.content.toLowerCase().includes(q) || (topicName.get(n.topic_id ?? "") ?? "").toLowerCase().includes(q);
+    return searchText(n).includes(q) || (topicName.get(n.topic_id ?? "") ?? "").toLowerCase().includes(q);
   });
 
   // Gruppieren nach Thema; innerhalb eines Themas neueste zuerst.
@@ -67,7 +72,7 @@ export default function NotesView({ onOpenDay }: { onOpenDay: (day: string) => v
 
   if (showArchive) {
     const list = (archived ?? []).filter(
-      (n) => !q || n.content.toLowerCase().includes(q) || (topicName.get(n.topic_id ?? "") ?? "").toLowerCase().includes(q),
+      (n) => !q || searchText(n).includes(q) || (topicName.get(n.topic_id ?? "") ?? "").toLowerCase().includes(q),
     );
     return (
       <div className="flex flex-col gap-6">
@@ -108,6 +113,9 @@ export default function NotesView({ onOpenDay }: { onOpenDay: (day: string) => v
                   <Highlight text={n.content} query={q} />
                 </p>
               )}
+              <div className="mt-2 empty:hidden">
+                <LinkButtons links={mergeLinks(n.links, linksIn(n.content))} />
+              </div>
               {imagesByNote.has(n.id) && (
                 <div className="mt-2 grid grid-cols-3 gap-2">
                   {imagesByNote.get(n.id)!.map((img) => (
@@ -209,6 +217,9 @@ export default function NotesView({ onOpenDay }: { onOpenDay: (day: string) => v
                       <Highlight text={n.content} query={q} />
                     </p>
                   )}
+                  <div className="mt-2 empty:hidden">
+                    <LinkButtons links={mergeLinks(n.links, linksIn(n.content))} />
+                  </div>
                   {imagesByNote.has(n.id) && (
                     <div className="mt-2 grid grid-cols-3 gap-2">
                       {imagesByNote.get(n.id)!.map((img) => (
