@@ -8,6 +8,7 @@ import { formatDayShort } from "@/lib/dates";
 import { linksIn, mergeLinks, normalizeUrl } from "@/lib/links";
 import { loadImageBlob } from "@/lib/sync";
 import { LinkButtons, LinkEditor } from "./Links";
+import type { DragProps } from "./SortableList";
 import { useDismiss } from "./useDismiss";
 
 const SAVE_DELAY_MS = 500;
@@ -17,6 +18,7 @@ export default function NoteCard({
   autoFocus = false,
   onDone,
   onOpenDay,
+  drag,
 }: {
   note: Note;
   /** Textfeld gleich fokussieren (Bearbeiten aus der Notizansicht). */
@@ -25,6 +27,8 @@ export default function NoteCard({
   onDone?: () => void;
   /** Projektansicht: „Tag öffnen“, und lange Notizen bleiben bis zum Anklicken kompakt. */
   onOpenDay?: (day: string) => void;
+  /** In einer SortableList: zeigt den Griff zum Verschieben. */
+  drag?: DragProps;
 }) {
   const topics = useLiveQuery(() => allTopics(), []);
   const images = useLiveQuery(
@@ -105,8 +109,23 @@ export default function NoteCard({
   const listId = `topics-${note.id}`;
 
   return (
-    <article className="rounded-xl border border-black/10 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-neutral-900">
+    <article
+      className={`rounded-xl border bg-white p-3 dark:bg-neutral-900 ${
+        drag?.dragging ? "border-orange-500 shadow-lg" : "border-black/10 shadow-sm dark:border-white/10"
+      }`}
+    >
       <div className="mb-2 flex flex-wrap items-center gap-2">
+        {drag && (
+          <button
+            type="button"
+            {...drag.handle}
+            aria-label="Notiz verschieben"
+            title="Ziehen zum Verschieben (oder Pfeiltasten)"
+            className="-ml-1 cursor-grab touch-none select-none px-1 text-lg leading-none text-neutral-400 hover:text-neutral-700 active:cursor-grabbing dark:hover:text-neutral-200"
+          >
+            ⋮⋮
+          </button>
+        )}
         <input
           value={topic}
           onChange={(e) => setTopic(e.target.value)}

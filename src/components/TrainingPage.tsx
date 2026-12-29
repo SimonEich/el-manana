@@ -1,7 +1,7 @@
 "use client";
 
 import { useLiveQuery } from "dexie-react-hooks";
-import { useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { useState } from "react";
 import type { Exercise, Workout } from "@/lib/db";
 import { formatDayLong, isoWeekday, WEEKDAY_NAMES, WEEKDAY_SHORT } from "@/lib/dates";
 import {
@@ -22,6 +22,7 @@ import {
 } from "@/lib/repo";
 import { findTrainingKind, sameExercises, TRAINING_KINDS, trainingKind, unitLabel, workoutEmoji, type CustomTraining } from "@/lib/training";
 import EmojiPicker from "./EmojiPicker";
+import SortableList, { type DragProps } from "./SortableList";
 
 /** Button auf der Tagesseite: leer = Training wählen, sonst Emoji (ausgegraut bis abgehakt); grün, wenn erledigt. */
 export function TrainingButton({ day, onOpen }: { day: string; onOpen: () => void }) {
@@ -340,8 +341,8 @@ function TrainingEditor({
       )}
       <div>
         <h3 className="mb-2 text-sm font-medium text-neutral-500">Übungen</h3>
-        <SortableExercises
-          exercises={items}
+        <SortableList
+          items={items}
           onMove={(from, to) =>
             setItems((list) => {
               const next = [...list];
@@ -525,8 +526,8 @@ function WorkoutDetail({ workout, onChange, onRemoved }: { workout: Workout; onC
           <p className="mb-3 text-xs text-neutral-500">
             Wiederholungen oder Minuten eintragen ist freiwillig. Reihenfolge am Griff ⋮⋮ verschieben.
           </p>
-          <SortableExercises
-            exercises={exercises}
+          <SortableList
+            items={exercises}
             onMove={(from, to) => moveExercise(workout.id, from, to)}
             renderRow={(ex, i, drag) => (
               <ExerciseRow
@@ -562,93 +563,6 @@ function WorkoutDetail({ workout, onChange, onRemoved }: { workout: Workout; onC
         Training entfernen
       </button>
     </div>
-  );
-}
-
-interface DragProps {
-  style: CSSProperties;
-  dragging: boolean;
-  handle: {
-    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => void;
-    onPointerMove: (e: ReactPointerEvent<HTMLElement>) => void;
-    onPointerUp: (e: ReactPointerEvent<HTMLElement>) => void;
-    onPointerCancel: (e: ReactPointerEvent<HTMLElement>) => void;
-  };
-}
-
-/**
- * Liste mit Drag & Drop über Pointer-Events (Maus und Touch).
- * Die gezogene Zeile folgt dem Finger, die anderen rücken nach; beim Loslassen wird gespeichert.
- */
-function SortableExercises({
-  exercises,
-  onMove,
-  renderRow,
-}: {
-  exercises: Exercise[];
-  onMove: (from: number, to: number) => void;
-  renderRow: (ex: Exercise, index: number, drag: DragProps) => React.ReactNode;
-}) {
-  const [drag, setDrag] = useState<{ index: number; startY: number; dy: number; mids: number[]; step: number } | null>(null);
-
-  // Zielposition: wie viele Zeilenmitten liegen über der Mitte der gezogenen Zeile
-  const target = (() => {
-    if (!drag) return -1;
-    const center = drag.mids[drag.index] + drag.dy;
-    let t = 0;
-    drag.mids.forEach((mid, i) => {
-      if (i !== drag.index && mid < center) t++;
-    });
-    return t;
-  })();
-
-  function start(index: number, e: ReactPointerEvent<HTMLElement>) {
-    if (e.button !== 0) return;
-    const list = e.currentTarget.closest("ul");
-    if (!list) return;
-    const rects = [...list.children].map((el) => el.getBoundingClientRect());
-    if (rects.length !== exercises.length) return;
-    const mids = rects.map((r) => r.top + r.height / 2);
-    const step = rects.length > 1 ? rects[1].top - rects[0].top : rects[0].height + 8;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    (document.activeElement as HTMLElement | null)?.blur?.(); // offene Eingabe vorher speichern
-    setDrag({ index, startY: e.clientY, dy: 0, mids, step });
-  }
-
-  function move(e: ReactPointerEvent<HTMLElement>) {
-    if (!drag) return;
-    setDrag({ ...drag, dy: e.clientY - drag.startY });
-  }
-
-  function end() {
-    if (!drag) return;
-    const from = drag.index;
-    const to = target;
-    setDrag(null);
-    if (to >= 0 && to !== from) onMove(from, to);
-  }
-
-  return (
-    <ul className="flex flex-col gap-2">
-      {exercises.map((ex, i) => {
-        let shift = 0;
-        if (drag && i !== drag.index) {
-          if (drag.index < i && i <= target) shift = -drag.step;
-          if (target <= i && i < drag.index) shift = drag.step;
-        }
-        const dragging = drag?.index === i;
-        return renderRow(ex, i, {
-          dragging,
-          style: {
-            transform: dragging ? `translateY(${drag!.dy}px)` : shift ? `translateY(${shift}px)` : undefined,
-            transition: dragging ? "none" : "transform 150ms ease",
-            position: "relative",
-            zIndex: dragging ? 10 : undefined,
-          },
-          handle: { onPointerDown: (e) => start(i, e), onPointerMove: move, onPointerUp: end, onPointerCancel: () => setDrag(null) },
-        });
-      })}
-    </ul>
   );
 }
 

@@ -789,16 +789,53 @@ export async function updateProject(id: string, patch: Partial<Pick<Project, "na
   requestSync();
 }
 
-export async function tasksForProject(projectId: string): Promise<Task[]> {
-  const rows = await db.tasks.where("project_id").equals(projectId).toArray();
-  return rows
-    .filter((t) => t.user_id === uid() && !t.deleted_at)
-    .sort((a, b) => Number(a.status === "done") - Number(b.status === "done") || (a.day ?? "9999").localeCompare(b.day ?? "9999"));
+/** Eigene Reihenfolge im Projekt (Projekt-ID → IDs), unabhängig von der Reihenfolge am Tag. */
+const ORDER_KEYS = { tasks: "project_task_order", notes: "project_note_order" } as const;
+type OrderMap = Record<string, string[]>;
+
+async function projectRank(kind: keyof typeof ORDER_KEYS, projectId: string): Promise<Map<string, number>> {
+  const ids = (await getSetting<OrderMap>(ORDER_KEYS[kind]))?.[projectId] ?? [];
+  return new Map(ids.map((id, i) => [id, i]));
 }
 
+/**
+ * Aufgabe oder Notiz im Projekt verschieben. `shown` sind die Einträge der angezeigten Liste
+ * (Filter, Meilenstein); alle anderen behalten ihren Platz.
+ */
+export async function moveInProject(kind: keyof typeof ORDER_KEYS, projectId: string, shown: string[], from: number, to: number) {
+  const next = [...shown];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  const visible = new Set(shown);
+  const rows: { id: string }[] = kind === "tasks" ? await tasksForProject(projectId) : await notesForProject(projectId);
+  const all = rows.map((r) => (visible.has(r.id) ? next.shift()! : r.id));
+  await setSetting(ORDER_KEYS[kind], { ...(await getSetting<OrderMap>(ORDER_KEYS[kind])), [projectId]: all });
+}
+
+/** Offene zuerst, dann eigene Reihenfolge; noch nicht einsortierte (neue) Aufgaben stehen unten. */
+export async function tasksForProject(projectId: string): Promise<Task[]> {
+  const rows = await db.tasks.where("project_id").equals(projectId).toArray();
+  const rank = await projectRank("tasks", projectId);
+  const at = (t: Task) => rank.get(t.id) ?? rank.size;
+  return rows
+    .filter((t) => t.user_id === uid() && !t.deleted_at)
+    .sort(
+      (a, b) =>
+        Number(a.status === "done") - Number(b.status === "done") ||
+        at(a) - at(b) ||
+        (a.day ?? "9999").localeCompare(b.day ?? "9999") ||
+        a.position - b.position,
+    );
+}
+
+/** Eigene Reihenfolge; noch nicht einsortierte (neue) Notizen stehen oben, neueste zuerst. */
 export async function notesForProject(projectId: string): Promise<Note[]> {
   const rows = await db.notes.where("project_id").equals(projectId).toArray();
-  return rows.filter((n) => n.user_id === uid() && !n.deleted_at && !n.archived_at).sort((a, b) => b.day.localeCompare(a.day) || b.position - a.position);
+  const rank = await projectRank("notes", projectId);
+  const at = (n: Note) => rank.get(n.id) ?? -1;
+  return rows
+    .filter((n) => n.user_id === uid() && !n.deleted_at && !n.archived_at)
+    .sort((a, b) => at(a) - at(b) || b.day.localeCompare(a.day) || b.position - a.position);
 }
 
 /** Projekt und Meilenstein gehören zusammen: ein anderes Projekt löst den alten Meilenstein. */

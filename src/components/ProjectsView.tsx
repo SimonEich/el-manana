@@ -12,6 +12,7 @@ import {
   allProjects,
   getProject,
   itemsForProject,
+  moveInProject,
   notesForProject,
   removeProjectItem,
   tasksForProject,
@@ -20,6 +21,7 @@ import {
 } from "@/lib/repo";
 import EmojiPicker from "./EmojiPicker";
 import NoteCard from "./NoteCard";
+import SortableList, { type DragProps } from "./SortableList";
 import TaskRow from "./TaskRow";
 
 export const ITEM_EMOJI: Record<ProjectItemKind, string> = { milestone: "🏁", event: "📅" };
@@ -274,11 +276,7 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
         <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-neutral-500">
           ✅ Aufgaben <span className="font-normal normal-case text-neutral-400">{countedTasks.filter((x) => x.status === "done").length} / {countedTasks.length} erledigt</span>
         </h3>
-        <ul className="flex flex-col gap-2">
-          {listedTasks.map((task) => (
-            <ProjectTask key={task.id} task={task} onOpenDay={onOpenDay} />
-          ))}
-        </ul>
+        <ProjectTasks projectId={id} tasks={listedTasks} onOpenDay={onOpenDay} />
         {listedTasks.length < countedTasks.length && (
           <p className="mt-1 text-xs text-neutral-500">
             {countedTasks.length - listedTasks.length} weitere oben bei den Meilensteinen.
@@ -305,11 +303,16 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
         {notes && shownNotes.length === 0 && (
           <p className="text-sm text-neutral-400">{active ? "Keine Notizen für diesen Filter." : "Noch keine Notizen zugeordnet."}</p>
         )}
-        <div className="flex flex-col gap-3">
-          {shownNotes.map((n) => (
-            <NoteCard key={n.id} note={n} autoFocus={n.id === newNoteId} onOpenDay={onOpenDay} />
-          ))}
-        </div>
+        <SortableList
+          items={shownNotes}
+          className="flex flex-col gap-3"
+          onMove={(from, to) => void moveInProject("notes", id, shownNotes.map((n) => n.id), from, to)}
+          renderRow={(n, _, drag) => (
+            <li key={n.id} style={drag.style}>
+              <NoteCard note={n} autoFocus={n.id === newNoteId} onOpenDay={onOpenDay} drag={shownNotes.length > 1 ? drag : undefined} />
+            </li>
+          )}
+        />
       </section>
 
       <ArchiveButton project={project} onDone={onBack} />
@@ -317,18 +320,31 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
   );
 }
 
+/** Aufgabenliste im Projekt, am Griff verschiebbar. */
+function ProjectTasks({ projectId, tasks, onOpenDay }: { projectId: string; tasks: Task[]; onOpenDay: (day: string) => void }) {
+  return (
+    <SortableList
+      items={tasks}
+      onMove={(from, to) => void moveInProject("tasks", projectId, tasks.map((t) => t.id), from, to)}
+      renderRow={(task, _, drag) => (
+        <ProjectTask key={task.id} task={task} onOpenDay={onOpenDay} drag={drag} sortable={tasks.length > 1} />
+      )}
+    />
+  );
+}
+
 /** Aufgabe im Projekt: dieselbe Zeile wie in der Tagesansicht, Hinweise direkt darunter. */
-function ProjectTask({ task, onOpenDay }: { task: Task; onOpenDay: (day: string) => void }) {
+function ProjectTask({ task, onOpenDay, drag, sortable }: { task: Task; onOpenDay: (day: string) => void; drag: DragProps; sortable: boolean }) {
   const [message, setMessage] = useState<string | null>(null);
   return (
-    <>
-      <TaskRow task={task} day={task.day} onMessage={setMessage} onOpenDay={onOpenDay} />
+    <li style={drag.style}>
+      <TaskRow task={task} day={task.day} onMessage={setMessage} onOpenDay={onOpenDay} drag={sortable ? drag : undefined} />
       {message && (
-        <li role="status" className="px-3 text-sm text-orange-700 dark:text-orange-400">
+        <p role="status" className="mt-1 px-3 text-sm text-orange-700 dark:text-orange-400">
           {message}
-        </li>
+        </p>
       )}
-    </>
+    </li>
   );
 }
 
@@ -346,13 +362,7 @@ function MilestoneTasks({
   const done = tasks.filter((x) => x.status === "done").length;
   return (
     <div className="mb-2 mt-1 flex flex-col gap-1.5 sm:ml-6">
-      {tasks.length > 0 && (
-        <ul className="flex flex-col gap-2">
-          {tasks.map((task) => (
-            <ProjectTask key={task.id} task={task} onOpenDay={onOpenDay} />
-          ))}
-        </ul>
-      )}
+      {tasks.length > 0 && <ProjectTasks projectId={milestone.project_id} tasks={tasks} onOpenDay={onOpenDay} />}
       <div className="flex items-center gap-3 text-xs text-neutral-500">
         {tasks.length > 0 && (
           <span>

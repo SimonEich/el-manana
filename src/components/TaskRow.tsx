@@ -7,6 +7,7 @@ import { addDays, formatDayShort, today } from "@/lib/dates";
 import { allProjects, deleteTask, milestonesForProject, moveTask, setTaskDeadline, setTaskLinks, setTaskProject, setTaskSize, setTaskTitle, toggleTask } from "@/lib/repo";
 import { linksIn } from "@/lib/links";
 import { LinkButtons, LinkEditor } from "./Links";
+import type { DragProps } from "./SortableList";
 import { useDismiss } from "./useDismiss";
 
 const SIZES: TaskSize[] = ["S", "M", "L"];
@@ -16,6 +17,7 @@ export default function TaskRow({
   day,
   onMessage,
   onOpenDay,
+  drag,
 }: {
   task: Task;
   /** Tag, auf dem die Aufgabe angezeigt wird; null = Backlog */
@@ -23,8 +25,12 @@ export default function TaskRow({
   onMessage: (msg: string | null) => void;
   /** Gesetzt in der Projektansicht: zeigt Tag und Meilenstein zum Ändern statt des Projekts. */
   onOpenDay?: (day: string) => void;
+  /** In einer SortableList: zeigt den Griff zum Verschieben. */
+  drag?: DragProps;
 }) {
   const inProject = onOpenDay !== undefined;
+  // Im Projekt liegt die Zeile schon in einem <li> (mit Hinweis darunter).
+  const Row = inProject ? "div" : "li";
   const [title, setTitle] = useState(task.title);
   const [prevTitle, setPrevTitle] = useState(task.title);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -83,7 +89,22 @@ export default function TaskRow({
   }
 
   return (
-    <li className="group flex items-center gap-3 rounded-xl border border-black/10 bg-white px-3 py-2.5 shadow-sm dark:border-white/10 dark:bg-neutral-900">
+    <Row
+      className={`group flex items-center gap-3 rounded-xl border bg-white px-3 py-2.5 dark:bg-neutral-900 ${
+        drag?.dragging ? "border-orange-500 shadow-lg" : "border-black/10 shadow-sm dark:border-white/10"
+      }`}
+    >
+      {drag && (
+        <button
+          type="button"
+          {...drag.handle}
+          aria-label={`${task.title} verschieben`}
+          title="Ziehen zum Verschieben (oder Pfeiltasten)"
+          className="-mx-1.5 shrink-0 cursor-grab touch-none select-none px-1 text-lg leading-none text-neutral-400 hover:text-neutral-700 active:cursor-grabbing dark:hover:text-neutral-200"
+        >
+          ⋮⋮
+        </button>
+      )}
       <input
         type="checkbox"
         checked={done}
@@ -270,7 +291,7 @@ export default function TaskRow({
           </div>
         )}
       </div>
-    </li>
+    </Row>
   );
 }
 
