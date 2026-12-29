@@ -41,7 +41,7 @@ async function freeSlot(day: string): Promise<number | null> {
  * Legt eine Aufgabe an. Ist der Tag voll (3 Aufgaben), landet sie im Backlog.
  * Rückgabe: wo die Aufgabe gelandet ist.
  */
-export async function addTask(title: string, day: string | null, projectId: string | null = null): Promise<"day" | "backlog"> {
+export async function addTask(title: string, day: string | null, projectId: string | null = null, milestoneId: string | null = null): Promise<"day" | "backlog"> {
   const { text: clean, links } = splitLinks(title); // Adressen im Titel werden zu Link-Buttons
   if (!clean) return "backlog";
   return db.transaction("rw", db.tasks, async () => {
@@ -59,6 +59,7 @@ export async function addTask(title: string, day: string | null, projectId: stri
       origin_day: onDay ? day : null,
       position: Date.now(),
       project_id: projectId,
+      ...(milestoneId ? { milestone_id: milestoneId } : {}),
       ...(links.length ? { links } : {}),
       deleted_at: null,
       ...stamp(),
@@ -799,8 +800,9 @@ export async function notesForProject(projectId: string): Promise<Note[]> {
   return rows.filter((n) => n.user_id === uid() && !n.deleted_at && !n.archived_at).sort((a, b) => b.day.localeCompare(a.day));
 }
 
-export async function setTaskProject(id: string, projectId: string | null) {
-  await db.tasks.update(id, { project_id: projectId, ...stamp() });
+/** Projekt und Meilenstein gehören zusammen: ein anderes Projekt löst den alten Meilenstein. */
+export async function setTaskProject(id: string, projectId: string | null, milestoneId: string | null = null) {
+  await db.tasks.update(id, { project_id: projectId, milestone_id: milestoneId, ...stamp() });
   requestSync();
 }
 
@@ -818,6 +820,10 @@ export async function itemsForProject(projectId: string): Promise<ProjectItem[]>
   return rows
     .filter((i) => i.user_id === uid() && !i.deleted_at)
     .sort((a, b) => a.day.localeCompare(b.day) || (a.time ?? "").localeCompare(b.time ?? ""));
+}
+
+export async function milestonesForProject(projectId: string): Promise<ProjectItem[]> {
+  return (await itemsForProject(projectId)).filter((i) => i.kind === "milestone");
 }
 
 /** Meilensteine und Termine aller aktiven Projekte im Zeitraum, mit dem Projekt dazu. */

@@ -39,6 +39,8 @@ export interface Task extends SyncFields {
   origin_day: string | null;
   position: number;
   project_id?: string | null;
+  /** Meilenstein im selben Projekt; ein gelöschter Meilenstein zählt wie keiner */
+  milestone_id?: string | null;
   /** YYYY-MM-DD, bis wann die Aufgabe erledigt sein muss */
   deadline?: string | null;
   links?: Link[] | null;

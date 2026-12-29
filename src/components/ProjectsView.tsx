@@ -2,7 +2,7 @@
 
 import { useLiveQuery } from "dexie-react-hooks";
 import { useState } from "react";
-import type { Project, ProjectItemKind } from "@/lib/db";
+import type { Project, ProjectItem, ProjectItemKind, Task } from "@/lib/db";
 import { formatDayShort, today } from "@/lib/dates";
 import {
   addNote,
@@ -14,6 +14,7 @@ import {
   itemsForProject,
   notesForProject,
   removeProjectItem,
+  setTaskProject,
   tasksForProject,
   toggleTask,
   updateProject,
@@ -157,6 +158,9 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
   const t = today();
   const openTasks = (tasks ?? []).filter((x) => x.status === "open");
   const doneTasks = (tasks ?? []).filter((x) => x.status === "done");
+  const milestones = (items ?? []).filter((i) => i.kind === "milestone");
+  const milestoneIds = new Set(milestones.map((m) => m.id));
+  const looseTasks = [...openTasks, ...doneTasks].filter((x) => !x.milestone_id || !milestoneIds.has(x.milestone_id));
 
   return (
     <div className="flex flex-col gap-6">
@@ -193,7 +197,8 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
         {items && items.length === 0 && <p className="mb-2 text-sm text-neutral-400">Noch nichts geplant.</p>}
         <ol className="relative mb-3 flex flex-col gap-1 border-l-2 border-orange-500/30 pl-4">
           {items?.map((i) => (
-            <li key={i.id} className={`relative flex items-center gap-2 text-sm ${i.done || i.day < t ? "text-neutral-400" : ""}`}>
+            <li key={i.id}>
+              <div className={`relative flex items-center gap-2 text-sm ${i.done || i.day < t ? "text-neutral-400" : ""}`}>
               <span aria-hidden className="absolute -left-[25px] flex h-4 w-4 items-center justify-center rounded-full bg-white text-xs dark:bg-neutral-950">
                 {ITEM_EMOJI[i.kind]}
               </span>
@@ -219,6 +224,15 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
               >
                 ×
               </button>
+              </div>
+              {i.kind === "milestone" && (
+                <MilestoneTasks
+                  milestone={i}
+                  tasks={(tasks ?? []).filter((x) => x.milestone_id === i.id)}
+                  milestones={milestones}
+                  onOpenDay={onOpenDay}
+                />
+              )}
             </li>
           ))}
         </ol>
@@ -231,25 +245,17 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
           ✅ Aufgaben <span className="font-normal normal-case text-neutral-400">{doneTasks.length} / {(tasks ?? []).length} erledigt</span>
         </h3>
         <ul className="flex flex-col gap-1">
-          {[...openTasks, ...doneTasks].map((task) => (
-            <li key={task.id} className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={task.status === "done"} onChange={() => void toggleTask(task)} aria-label={task.title} className="h-4 w-4 accent-orange-600" />
-              <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-                <span className={`[overflow-wrap:anywhere] ${task.status === "done" ? "text-neutral-400 line-through" : ""}`}>{task.title}</span>
-                <LinkButtons links={mergeLinks(task.links, linksIn(task.title))} />
-              </div>
-              {task.day ? (
-                <button type="button" onClick={() => onOpenDay(task.day!)} className="shrink-0 text-xs text-orange-700 hover:underline dark:text-orange-400">
-                  {formatDayShort(task.day)}
-                </button>
-              ) : (
-                <span className="shrink-0 text-xs text-neutral-400">📥 Backlog</span>
-              )}
-            </li>
+          {looseTasks.map((task) => (
+            <ProjectTask key={task.id} task={task} milestones={milestones} onOpenDay={onOpenDay} />
           ))}
         </ul>
+        {looseTasks.length < (tasks ?? []).length && (
+          <p className="mt-1 text-xs text-neutral-500">
+            {(tasks ?? []).length - looseTasks.length} weitere oben bei den Meilensteinen.
+          </p>
+        )}
         <QuickAdd placeholder="Aufgabe hinzufügen (landet im Backlog)" onAdd={(title) => addTask(title, null, id)} />
-        <p className="mt-1 text-xs text-neutral-500">Tipp: Aufgaben auf der Tagesseite über ⋯ → Projekt zuordnen.</p>
+        <p className="mt-1 text-xs text-neutral-500">Tipp: Aufgaben auf der Tagesseite über ⋯ → Projekt zuordnen, auch direkt einem Meilenstein.</p>
       </section>
 
       {/* Notizen */}
@@ -282,6 +288,92 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
       </section>
 
       <ArchiveButton project={project} onDone={onBack} />
+    </div>
+  );
+}
+
+/** Aufgabe im Projekt, mit Auswahl des Meilensteins. */
+function ProjectTask({ task, milestones, onOpenDay }: { task: Task; milestones: ProjectItem[]; onOpenDay: (day: string) => void }) {
+  const current = milestones.find((m) => m.id === task.milestone_id);
+  return (
+    <li className="flex items-center gap-2 text-sm">
+      <input type="checkbox" checked={task.status === "done"} onChange={() => void toggleTask(task)} aria-label={task.title} className="h-4 w-4 accent-orange-600" />
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+        <span className={`[overflow-wrap:anywhere] ${task.status === "done" ? "text-neutral-400 line-through" : ""}`}>{task.title}</span>
+        <LinkButtons links={mergeLinks(task.links, linksIn(task.title))} />
+      </div>
+      {milestones.length > 0 && (
+        <label
+          title={current ? "Meilenstein ändern" : "An einen Meilenstein hängen"}
+          className="relative shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 text-xs text-neutral-500 focus-within:ring-2 focus-within:ring-orange-500/40 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+        >
+          🏁 {current ? "ändern" : "zuordnen"}
+          <select
+            value={current?.id ?? ""}
+            onChange={(e) => void setTaskProject(task.id, task.project_id ?? null, e.target.value || null)}
+            aria-label={`Meilenstein für ${task.title}`}
+            className="absolute inset-0 w-full cursor-pointer opacity-0"
+          >
+            <option value="">Ohne Meilenstein</option>
+            {milestones.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.title} ({formatDayShort(m.day)})
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {task.day ? (
+        <button type="button" onClick={() => onOpenDay(task.day!)} className="shrink-0 text-xs text-orange-700 hover:underline dark:text-orange-400">
+          {formatDayShort(task.day)}
+        </button>
+      ) : (
+        <span className="shrink-0 text-xs text-neutral-400">📥 Backlog</span>
+      )}
+    </li>
+  );
+}
+
+/** Aufgaben eines Meilensteins mit Fortschritt und Schnelleingabe. */
+function MilestoneTasks({
+  milestone,
+  tasks,
+  milestones,
+  onOpenDay,
+}: {
+  milestone: ProjectItem;
+  tasks: Task[];
+  milestones: ProjectItem[];
+  onOpenDay: (day: string) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const done = tasks.filter((x) => x.status === "done").length;
+  return (
+    <div className="mb-2 ml-6 mt-1 flex flex-col gap-1">
+      {tasks.length > 0 && (
+        <ul className="flex flex-col gap-1">
+          {tasks.map((task) => (
+            <ProjectTask key={task.id} task={task} milestones={milestones} onOpenDay={onOpenDay} />
+          ))}
+        </ul>
+      )}
+      <div className="flex items-center gap-3 text-xs text-neutral-500">
+        {tasks.length > 0 && (
+          <span>
+            ✓ {done} / {tasks.length}
+          </span>
+        )}
+        <button type="button" onClick={() => setAdding((v) => !v)} aria-expanded={adding} className="hover:text-orange-600">
+          {adding ? "Fertig" : "+ Aufgabe"}
+        </button>
+      </div>
+      {adding && (
+        <QuickAdd
+          autoFocus
+          placeholder={`Aufgabe für „${milestone.title}“ (landet im Backlog)`}
+          onAdd={(title) => addTask(title, null, milestone.project_id, milestone.id)}
+        />
+      )}
     </div>
   );
 }
@@ -351,7 +443,7 @@ function AddItem({ projectId }: { projectId: string }) {
   );
 }
 
-function QuickAdd({ placeholder, onAdd }: { placeholder: string; onAdd: (title: string) => Promise<unknown> }) {
+function QuickAdd({ placeholder, autoFocus, onAdd }: { placeholder: string; autoFocus?: boolean; onAdd: (title: string) => Promise<unknown> }) {
   const [title, setTitle] = useState("");
   return (
     <form
@@ -367,6 +459,7 @@ function QuickAdd({ placeholder, onAdd }: { placeholder: string; onAdd: (title: 
         value={title}
         onChange={(e) => setTitle(e.target.value)}
         placeholder={placeholder}
+        autoFocus={autoFocus}
         className="w-full rounded-xl border border-dashed border-black/20 bg-transparent px-3 py-2 text-sm placeholder:text-neutral-400 focus:border-solid focus:outline-none focus:ring-2 focus:ring-orange-500/40 dark:border-white/20"
       />
     </form>

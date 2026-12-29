@@ -4,7 +4,7 @@ import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Task, TaskSize } from "@/lib/db";
 import { addDays, formatDayShort, today } from "@/lib/dates";
-import { allProjects, deleteTask, moveTask, setTaskDeadline, setTaskLinks, setTaskProject, setTaskSize, setTaskTitle, toggleTask } from "@/lib/repo";
+import { allProjects, deleteTask, milestonesForProject, moveTask, setTaskDeadline, setTaskLinks, setTaskProject, setTaskSize, setTaskTitle, toggleTask } from "@/lib/repo";
 import { linksIn } from "@/lib/links";
 import { LinkButtons, LinkEditor } from "./Links";
 import { useDismiss } from "./useDismiss";
@@ -28,6 +28,11 @@ export default function TaskRow({
   const [linkMenu, setLinkMenu] = useState(false);
   const projects = useLiveQuery(() => allProjects(), []);
   const project = projects?.find((p) => p.id === task.project_id);
+  const milestones = useLiveQuery(
+    async () => (task.project_id ? milestonesForProject(task.project_id) : []),
+    [task.project_id],
+  );
+  const milestone = milestones?.find((m) => m.id === task.milestone_id);
   const menuRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
 
@@ -103,6 +108,11 @@ export default function TaskRow({
           aria-label="Titel"
           className={`w-full min-w-0 resize-none overflow-hidden bg-transparent leading-snug focus:outline-none ${done ? "text-neutral-400 line-through" : ""}`}
         />
+        {project && milestone && (
+          <span title={`Meilenstein in ${project.name}`} className="text-xs text-neutral-500 [overflow-wrap:anywhere]">
+            🏁 {milestone.title}
+          </span>
+        )}
         <LinkButtons links={task.links ?? []} />
         {task.deadline && <DeadlineChip taskId={task.id} deadline={task.deadline} done={done} />}
       </div>
@@ -139,17 +149,34 @@ export default function TaskRow({
           <div className="absolute right-0 z-10 mt-1 max-h-72 w-56 overflow-y-auto rounded-xl border border-black/10 bg-white text-sm shadow-lg dark:border-white/10 dark:bg-neutral-900">
             <MenuItem onClick={() => setProjectMenu(false)}>‹ Zurück</MenuItem>
             {(projects ?? []).map((p) => (
-              <MenuItem
-                key={p.id}
-                onClick={() => {
-                  closeMenu();
-                  void setTaskProject(task.id, p.id);
-                }}
-              >
-                <span className="emoji mr-2">{p.emoji}</span>
-                {p.name}
-                {p.id === task.project_id && " ✓"}
-              </MenuItem>
+              <div key={p.id}>
+                <MenuItem
+                  onClick={async () => {
+                    await setTaskProject(task.id, p.id);
+                    // Menü offen lassen, wenn man noch einen Meilenstein wählen kann.
+                    if (p.id === task.project_id || (await milestonesForProject(p.id)).length === 0) closeMenu();
+                  }}
+                >
+                  <span className="emoji mr-2">{p.emoji}</span>
+                  {p.name}
+                  {p.id === task.project_id && !milestone && " ✓"}
+                </MenuItem>
+                {p.id === task.project_id &&
+                  milestones?.map((m) => (
+                    <MenuItem
+                      key={m.id}
+                      onClick={() => {
+                        closeMenu();
+                        void setTaskProject(task.id, p.id, m.id);
+                      }}
+                    >
+                      <span className="block pl-6 text-xs">
+                        🏁 {m.title}
+                        {m.id === milestone?.id && " ✓"}
+                      </span>
+                    </MenuItem>
+                  ))}
+              </div>
             ))}
             {(projects ?? []).length === 0 && <p className="px-3 py-2 text-xs text-neutral-500">Noch keine Projekte – lege eines im Reiter 📁 Projekte an.</p>}
             {task.project_id && (

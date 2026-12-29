@@ -20,7 +20,7 @@ Regeln:
 - Training: pro Tag ein Training (z. B. Joggen, Rücken, Brust, Beine, Ruhetag) mit Übungen. Es zählt nicht zu den 3 Aufgaben. Dazu pro Tag Meditation (ja/nein, Minuten). Abhaken (erledigt/meditiert) geht nur bis heute, planen auch für später. Außerdem pro Tag das Aufenthaltsland (auch für längere Zeiträume planbar). Wiederkehrende Trainings stehen im Wochenplan (get_training_plan / set_training_plan).
 - Termine: get_week zeigt pro Tag die Termine aus den verbundenen Kalendern (nur lesend). Berücksichtige volle Tage beim Verteilen von Aufgaben.
 - Notizen werden nicht gelöscht, sondern archiviert; search_notes mit archived = true sucht im Archiv. Mit update_note lassen sich Notizen bearbeiten, ergänzen, auf einen anderen Tag verschieben oder archivieren.
-- Projekte (list_projects / get_project): Aufgaben und Notizen können einem Projekt zugeordnet sein (assign_project). Projekte haben Meilensteine 🏁 und Termine 📅 mit Datum (add_project_item); diese erscheinen auch in get_week unter projekt_termine.
+- Projekte (list_projects / get_project): Aufgaben und Notizen können einem Projekt zugeordnet sein (assign_project). Projekte haben Meilensteine 🏁 und Termine 📅 mit Datum (add_project_item); Aufgaben können auch direkt an einem Meilenstein hängen (milestone_id bei create_task / assign_project). Sie erscheinen auch in get_week unter projekt_termine.
 - Starte meist mit get_overview. Verwende die IDs aus den Antworten.
 - Fasse am Ende kurz zusammen, was du geändert hast. Mit undo_last_change lässt sich der letzte Aufruf rückgängig machen.`;
 
@@ -101,12 +101,13 @@ export function mcpHandlerFor(userId: string) {
             day: date.nullable().optional(),
             size: size.optional(),
             project_id: id.optional().describe("Projekt, zu dem die Aufgabe gehört"),
+            milestone_id: id.optional().describe("Meilenstein, an dem die Aufgabe hängt (bringt sein Projekt mit)"),
             deadline: date.optional().describe("Bis wann die Aufgabe erledigt sein muss"),
             links: links.optional().describe("Links, werden als Buttons angezeigt (nicht in den Titel schreiben)"),
           }),
         },
-        ({ title, day, size: s, project_id, deadline, links: l }) =>
-          run((ctx) => data.createTask(ctx, title, day ?? null, s ?? null, project_id ?? null, deadline ?? null, l)),
+        ({ title, day, size: s, project_id, milestone_id, deadline, links: l }) =>
+          run((ctx) => data.createTask(ctx, title, day ?? null, s ?? null, project_id ?? null, deadline ?? null, l, milestone_id ?? null)),
       );
 
       server.registerTool(
@@ -400,10 +401,11 @@ export function mcpHandlerFor(userId: string) {
         "assign_project",
         {
           title: "Projekt zuordnen",
-          description: "Ordnet eine Aufgabe (task_id) oder Notiz (note_id) einem Projekt zu. project_id = null löst die Zuordnung.",
-          inputSchema: z.object({ task_id: id.optional(), note_id: id.optional(), project_id: id.nullable() }),
+          description: "Ordnet eine Aufgabe (task_id) oder Notiz (note_id) einem Projekt zu, Aufgaben mit milestone_id auch einem Meilenstein (bringt sein Projekt mit). project_id = null löst alles, milestone_id = null nur den Meilenstein.",
+          inputSchema: z.object({ task_id: id.optional(), note_id: id.optional(), project_id: id.nullable().optional(), milestone_id: id.nullable().optional() }),
         },
-        ({ task_id, note_id, project_id }) => run((ctx) => data.assignProject(ctx, { taskId: task_id, noteId: note_id }, project_id)),
+        ({ task_id, note_id, project_id, milestone_id }) =>
+          run((ctx) => data.assignProject(ctx, { taskId: task_id, noteId: note_id }, project_id, milestone_id)),
       );
 
       server.registerTool(
