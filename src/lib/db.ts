@@ -54,6 +54,7 @@ export interface Note extends SyncFields {
   /** gesetzt = archiviert (Notizen werden nicht gelöscht) */
   archived_at?: string | null;
   project_id?: string | null;
+  milestone_id?: string | null;
   links?: Link[] | null;
 }
 

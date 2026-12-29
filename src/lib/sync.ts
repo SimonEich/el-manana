@@ -23,7 +23,7 @@ const isMissingTable = (error: { code?: string } | null) => error?.code === "PGR
 
 // Spalten aus späteren Migrationen: fehlen sie auf dem Server noch, werden sie beim Hochladen weggelassen.
 const OPTIONAL_COLUMNS: Partial<Record<SyncTable, string[]>> = {
-  notes: ["archived_at", "project_id", "links"],
+  notes: ["archived_at", "project_id", "links", "milestone_id"],
   workouts: ["from_plan", "emoji"],
   tasks: ["project_id", "deadline", "links", "milestone_id"],
 };

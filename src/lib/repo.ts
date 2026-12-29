@@ -209,7 +209,7 @@ export async function notesForDay(day: string): Promise<Note[]> {
   return rows.filter((n) => !n.deleted_at && !n.archived_at).sort((a, b) => a.position - b.position);
 }
 
-export async function addNote(day: string, topicId: string | null = null, projectId: string | null = null): Promise<string> {
+export async function addNote(day: string, topicId: string | null = null, projectId: string | null = null, milestoneId: string | null = null): Promise<string> {
   const id = newId();
   await db.notes.add({
     id,
@@ -219,6 +219,7 @@ export async function addNote(day: string, topicId: string | null = null, projec
     content: "",
     position: Date.now(),
     project_id: projectId,
+    ...(milestoneId ? { milestone_id: milestoneId } : {}),
     deleted_at: null,
     ...stamp(),
   });
@@ -226,7 +227,7 @@ export async function addNote(day: string, topicId: string | null = null, projec
   return id;
 }
 
-export async function updateNote(id: string, changes: Partial<Pick<Note, "content" | "topic_id" | "project_id">>) {
+export async function updateNote(id: string, changes: Partial<Pick<Note, "content" | "topic_id" | "project_id" | "milestone_id">>) {
   await db.notes.update(id, { ...changes, ...stamp() });
   requestSync();
 }
@@ -797,7 +798,7 @@ export async function tasksForProject(projectId: string): Promise<Task[]> {
 
 export async function notesForProject(projectId: string): Promise<Note[]> {
   const rows = await db.notes.where("project_id").equals(projectId).toArray();
-  return rows.filter((n) => n.user_id === uid() && !n.deleted_at && !n.archived_at).sort((a, b) => b.day.localeCompare(a.day));
+  return rows.filter((n) => n.user_id === uid() && !n.deleted_at && !n.archived_at).sort((a, b) => b.day.localeCompare(a.day) || b.position - a.position);
 }
 
 /** Projekt und Meilenstein gehören zusammen: ein anderes Projekt löst den alten Meilenstein. */
@@ -811,8 +812,8 @@ export async function setTaskDeadline(id: string, deadline: string | null) {
   requestSync();
 }
 
-export async function setNoteProject(id: string, projectId: string | null) {
-  await updateNote(id, { project_id: projectId });
+export async function setNoteProject(id: string, projectId: string | null, milestoneId: string | null = null) {
+  await updateNote(id, { project_id: projectId, milestone_id: milestoneId });
 }
 
 export async function itemsForProject(projectId: string): Promise<ProjectItem[]> {

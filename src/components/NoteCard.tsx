@@ -3,7 +3,7 @@
 import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { db, type Note, type NoteImage } from "@/lib/db";
-import { addImage, allProjects, allTopics, archiveNote, deleteImage, deleteNote, ensureTopic, moveNote, setNoteLinks, setNoteProject, updateNote } from "@/lib/repo";
+import { addImage, allProjects, allTopics, archiveNote, deleteImage, deleteNote, ensureTopic, milestonesForProject, moveNote, setNoteLinks, setNoteProject, updateNote } from "@/lib/repo";
 import { formatDayShort } from "@/lib/dates";
 import { linksIn, mergeLinks, normalizeUrl } from "@/lib/links";
 import { loadImageBlob } from "@/lib/sync";
@@ -16,12 +16,15 @@ export default function NoteCard({
   note,
   autoFocus = false,
   onDone,
+  onOpenDay,
 }: {
   note: Note;
   /** Textfeld gleich fokussieren (Bearbeiten aus der Notizansicht). */
   autoFocus?: boolean;
   /** Zeigt „Fertig“ (Notizansicht). */
   onDone?: () => void;
+  /** Projektansicht: „Tag öffnen“, und lange Notizen bleiben bis zum Anklicken kompakt. */
+  onOpenDay?: (day: string) => void;
 }) {
   const topics = useLiveQuery(() => allTopics(), []);
   const images = useLiveQuery(
@@ -103,7 +106,7 @@ export default function NoteCard({
 
   return (
     <article className="rounded-xl border border-black/10 bg-white p-3 shadow-sm dark:border-white/10 dark:bg-neutral-900">
-      <div className="mb-2 flex items-center gap-2">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
         <input
           value={topic}
           onChange={(e) => setTopic(e.target.value)}
@@ -112,7 +115,7 @@ export default function NoteCard({
           list={listId}
           placeholder="Thema"
           aria-label="Thema"
-          className="min-w-0 flex-1 rounded-md bg-neutral-100 px-2 py-1 text-xs font-medium text-neutral-700 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-500/40 dark:bg-neutral-800 dark:text-neutral-200"
+          className="min-w-0 flex-1 basis-32 rounded-md bg-neutral-100 px-2 py-1 text-xs font-medium text-neutral-700 placeholder:text-neutral-400 focus:outline-none focus:ring-2 focus:ring-orange-500/40 dark:bg-neutral-800 dark:text-neutral-200"
         />
         <datalist id={listId}>
           {topics?.map((t) => (
@@ -120,6 +123,7 @@ export default function NoteCard({
           ))}
         </datalist>
         <ProjectSelect noteId={note.id} projectId={note.project_id ?? null} />
+        {note.project_id && <MilestoneSelect noteId={note.id} projectId={note.project_id} milestoneId={note.milestone_id ?? null} />}
         <MoveDay noteId={note.id} day={note.day} onMoved={() => flushContent()} />
         <button
           type="button"
@@ -157,7 +161,7 @@ export default function NoteCard({
         ref={textRef}
         placeholder="Notiz … (Bilder mit Cmd+V einfügen)"
         rows={3}
-        className="block min-h-20 w-full resize-none bg-transparent leading-relaxed [field-sizing:content] placeholder:text-neutral-400 focus:outline-none"
+        className={`block min-h-20 w-full resize-none bg-transparent leading-relaxed [field-sizing:content] placeholder:text-neutral-400 focus:outline-none ${onOpenDay ? "max-h-48 focus:max-h-none" : ""}`}
       />
 
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -177,6 +181,15 @@ export default function NoteCard({
             </div>
           )}
         </div>
+        {onOpenDay && (
+          <button
+            type="button"
+            onClick={() => onOpenDay(note.day)}
+            className="ml-auto rounded-lg px-2 py-1 text-xs text-orange-700 hover:underline dark:text-orange-400"
+          >
+            Tag öffnen →
+          </button>
+        )}
       </div>
 
       {images && images.length > 0 && (
@@ -275,6 +288,27 @@ function ProjectSelect({ noteId, projectId }: { noteId: string; projectId: strin
       {projects.map((p) => (
         <option key={p.id} value={p.id}>
           {p.emoji} {p.name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** Meilenstein im Projekt der Notiz wählen; ohne Meilensteine im Projekt nichts anzeigen. */
+function MilestoneSelect({ noteId, projectId, milestoneId }: { noteId: string; projectId: string; milestoneId: string | null }) {
+  const milestones = useLiveQuery(() => milestonesForProject(projectId), [projectId]);
+  if (!milestones?.length) return null;
+  return (
+    <select
+      value={milestones.some((m) => m.id === milestoneId) ? milestoneId! : ""}
+      onChange={(e) => void setNoteProject(noteId, projectId, e.target.value || null)}
+      aria-label="Meilenstein"
+      className="max-w-36 rounded-md bg-neutral-100 px-1.5 py-1 text-xs text-neutral-700 focus:outline-none focus:ring-2 focus:ring-orange-500/40 dark:bg-neutral-800 dark:text-neutral-200"
+    >
+      <option value="">🏁 Meilenstein …</option>
+      {milestones.map((m) => (
+        <option key={m.id} value={m.id}>
+          🏁 {m.title}
         </option>
       ))}
     </select>

@@ -2,7 +2,7 @@
 
 import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Task, TaskSize } from "@/lib/db";
+import type { ProjectItem, Task, TaskSize } from "@/lib/db";
 import { addDays, formatDayShort, today } from "@/lib/dates";
 import { allProjects, deleteTask, milestonesForProject, moveTask, setTaskDeadline, setTaskLinks, setTaskProject, setTaskSize, setTaskTitle, toggleTask } from "@/lib/repo";
 import { linksIn } from "@/lib/links";
@@ -15,12 +15,16 @@ export default function TaskRow({
   task,
   day,
   onMessage,
+  onOpenDay,
 }: {
   task: Task;
   /** Tag, auf dem die Aufgabe angezeigt wird; null = Backlog */
   day: string | null;
   onMessage: (msg: string | null) => void;
+  /** Gesetzt in der Projektansicht: zeigt Tag und Meilenstein zum Ändern statt des Projekts. */
+  onOpenDay?: (day: string) => void;
 }) {
+  const inProject = onOpenDay !== undefined;
   const [title, setTitle] = useState(task.title);
   const [prevTitle, setPrevTitle] = useState(task.title);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -73,7 +77,7 @@ export default function TaskRow({
   }
 
   async function move(target: string | null) {
-    setMenuOpen(false);
+    closeMenu();
     const ok = await moveTask(task.id, target);
     onMessage(ok ? null : `${target ? formatDayShort(target) : "Der Tag"} ist schon voll.`);
   }
@@ -87,7 +91,7 @@ export default function TaskRow({
         aria-label={done ? "Als offen markieren" : "Als erledigt markieren"}
         className="h-5 w-5 shrink-0 accent-orange-600"
       />
-      {project && (
+      {project && !inProject && (
         <span title={`Projekt: ${project.name}`} aria-label={`Projekt: ${project.name}`} className="emoji shrink-0 text-lg leading-none">
           {project.emoji}
         </span>
@@ -108,13 +112,31 @@ export default function TaskRow({
           aria-label="Titel"
           className={`w-full min-w-0 resize-none overflow-hidden bg-transparent leading-snug focus:outline-none ${done ? "text-neutral-400 line-through" : ""}`}
         />
-        {project && milestone && (
+        {project && milestone && !inProject && (
           <span title={`Meilenstein in ${project.name}`} className="text-xs text-neutral-500 [overflow-wrap:anywhere]">
             🏁 {milestone.title}
           </span>
         )}
         <LinkButtons links={task.links ?? []} />
-        {task.deadline && <DeadlineChip taskId={task.id} deadline={task.deadline} done={done} />}
+        {inProject ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <DayPicker
+              value={task.day}
+              label="Tag wählen"
+              onPick={(d) => void move(d)}
+              title={task.day ? "Auf einen anderen Tag legen" : "Auf einen Tag legen"}
+              className="rounded-md bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-600 focus-within:ring-2 focus-within:ring-orange-500/40 hover:ring-2 hover:ring-orange-500/40 dark:bg-neutral-800 dark:text-neutral-300"
+            >
+              {task.day ? `📅 ${formatDayShort(task.day)}` : "📥 Backlog"}
+            </DayPicker>
+            {milestones && milestones.length > 0 && (
+              <MilestoneSelect task={task} milestones={milestones} current={milestone} />
+            )}
+            {task.deadline && <DeadlineChip taskId={task.id} deadline={task.deadline} done={done} />}
+          </div>
+        ) : (
+          task.deadline && <DeadlineChip taskId={task.id} deadline={task.deadline} done={done} />
+        )}
       </div>
 
       <div className="flex shrink-0 gap-0.5" role="group" aria-label="Größe">
@@ -200,7 +222,8 @@ export default function TaskRow({
           <div className="absolute right-0 z-10 mt-1 w-44 overflow-hidden rounded-xl border border-black/10 bg-white text-sm shadow-lg dark:border-white/10 dark:bg-neutral-900">
             <MenuItem onClick={() => setProjectMenu(true)}>📁 Projekt …</MenuItem>
             <MenuItem onClick={() => setLinkMenu(true)}>🔗 {task.links?.length ? "Links bearbeiten" : "Link …"}</MenuItem>
-            <DeadlinePicker
+            <DayPicker
+              label="Deadline wählen"
               value={task.deadline ?? null}
               onPick={(d) => {
                 closeMenu();
@@ -209,7 +232,7 @@ export default function TaskRow({
               className="block w-full px-3 py-2 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800"
             >
               ⏰ {task.deadline ? "Deadline ändern" : "Deadline …"}
-            </DeadlinePicker>
+            </DayPicker>
             {task.deadline && (
               <MenuItem
                 onClick={() => {
@@ -220,12 +243,21 @@ export default function TaskRow({
                 Deadline entfernen
               </MenuItem>
             )}
-            {day && <MenuItem onClick={() => move(addDays(day, 1))}>Auf morgen</MenuItem>}
-            {day ? (
-              <MenuItem onClick={() => move(null)}>Ins Backlog</MenuItem>
-            ) : (
-              <MenuItem onClick={() => move(today())}>Auf heute</MenuItem>
-            )}
+            <DayPicker
+              value={task.day}
+              label="Tag wählen"
+              onPick={(d) => void move(d)}
+              className="block w-full px-3 py-2 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            >
+              📅 Auf Tag …
+            </DayPicker>
+            {inProject && task.day && <MenuItem onClick={() => onOpenDay(task.day!)}>Tag öffnen →</MenuItem>}
+            {(inProject ? task.day !== today() : !day) && <MenuItem onClick={() => move(today())}>Auf heute</MenuItem>}
+            {/* In der Tagesansicht zählt der angezeigte Tag, im Projekt der heutige. */}
+            {inProject
+              ? task.day !== addDays(today(), 1) && <MenuItem onClick={() => move(addDays(today(), 1))}>Auf morgen</MenuItem>
+              : day && <MenuItem onClick={() => move(addDays(day, 1))}>Auf morgen</MenuItem>}
+            {(inProject ? task.day : day) && <MenuItem onClick={() => move(null)}>Ins Backlog</MenuItem>}
             <MenuItem
               danger
               onClick={() => {
@@ -262,14 +294,16 @@ function daysUntil(deadline: string): number {
 }
 
 /** Datumsfeld, das sich per Klick auf den ganzen Bereich öffnet. */
-function DeadlinePicker({
+function DayPicker({
   value,
+  label,
   onPick,
   className,
   title,
   children,
 }: {
   value: string | null;
+  label: string;
   onPick: (day: string) => void;
   className: string;
   title?: string;
@@ -292,9 +326,34 @@ function DeadlinePicker({
         onChange={(e) => {
           if (e.target.value && e.target.value !== value) onPick(e.target.value);
         }}
-        aria-label="Deadline wählen"
+        aria-label={label}
         className="absolute inset-0 cursor-pointer opacity-0"
       />
+    </label>
+  );
+}
+
+/** Meilenstein einer Aufgabe wählen (Projektansicht). */
+function MilestoneSelect({ task, milestones, current }: { task: Task; milestones: ProjectItem[]; current?: ProjectItem }) {
+  return (
+    <label
+      title={current ? "Meilenstein ändern" : "An einen Meilenstein hängen"}
+      className="relative cursor-pointer rounded-md bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-600 focus-within:ring-2 focus-within:ring-orange-500/40 hover:ring-2 hover:ring-orange-500/40 dark:bg-neutral-800 dark:text-neutral-300"
+    >
+      🏁 {current ? "ändern" : "zuordnen"}
+      <select
+        value={current?.id ?? ""}
+        onChange={(e) => void setTaskProject(task.id, task.project_id ?? null, e.target.value || null)}
+        aria-label={`Meilenstein für ${task.title}`}
+        className="absolute inset-0 w-full cursor-pointer opacity-0"
+      >
+        <option value="">Ohne Meilenstein</option>
+        {milestones.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.title} ({formatDayShort(m.day)})
+          </option>
+        ))}
+      </select>
     </label>
   );
 }
@@ -310,7 +369,8 @@ function DeadlineChip({ taskId, deadline, done }: { taskId: string; deadline: st
         ? "bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300"
         : "bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300";
   return (
-    <DeadlinePicker
+    <DayPicker
+      label="Deadline wählen"
       value={deadline}
       onPick={(d) => void setTaskDeadline(taskId, d)}
       title={`Deadline: ${formatDayShort(deadline)} (${hint}) – klicken zum Ändern`}
@@ -318,6 +378,6 @@ function DeadlineChip({ taskId, deadline, done }: { taskId: string; deadline: st
     >
       <span className="emoji">⏰</span> {formatDayShort(deadline)}
       {!done && <span className="opacity-75"> · {hint}</span>}
-    </DeadlinePicker>
+    </DayPicker>
   );
 }

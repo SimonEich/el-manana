@@ -47,6 +47,8 @@ interface NoteRow {
   position: number;
   updated_at: string;
   deleted_at: string | null;
+  project_id?: string | null;
+  milestone_id?: string | null;
   links?: Link[] | null;
 }
 
@@ -249,7 +251,7 @@ export async function searchNotes(
   const needle = opts.query?.trim().toLowerCase();
   const topic = opts.topic?.trim().toLowerCase();
   return (data ?? [])
-    .map((n) => ({ id: n.id as string, tag: n.day as string, thema: names.get(n.topic_id as string) ?? null, text: n.content as string, links: linkView(n.links) }))
+    .map((n) => ({ id: n.id as string, tag: n.day as string, thema: names.get(n.topic_id as string) ?? null, projekt_id: n.project_id ?? undefined, meilenstein_id: n.milestone_id ?? undefined, text: n.content as string, links: linkView(n.links) }))
     .filter((n) => n.text.trim() !== "" || n.links)
     .filter((n) => !topic || (n.thema ?? "").toLowerCase() === topic)
     .filter((n) => !needle || n.text.toLowerCase().includes(needle) || JSON.stringify(n.links ?? []).toLowerCase().includes(needle) || (n.thema ?? "").toLowerCase().includes(needle))
@@ -396,10 +398,11 @@ async function ensureTopic(ctx: Ctx, name: string): Promise<string> {
   return row.id;
 }
 
-export async function addNote(ctx: Ctx, day: string, content: string, topic?: string, projectId?: string | null, links: Link[] = []) {
+export async function addNote(ctx: Ctx, day: string, content: string, topic?: string, projectId?: string | null, links: Link[] = [], milestoneId: string | null = null) {
   const topicId = topic?.trim() ? await ensureTopic(ctx, topic) : null;
-  if (projectId) await getProjectRow(ctx, projectId);
-  const row: NoteRow & { project_id?: string } = {
+  if (milestoneId) projectId = (await getMilestone(ctx, milestoneId, projectId)).project_id;
+  else if (projectId) await getProjectRow(ctx, projectId);
+  const row: NoteRow = {
     id: crypto.randomUUID(),
     user_id: ctx.userId,
     day,
@@ -409,6 +412,7 @@ export async function addNote(ctx: Ctx, day: string, content: string, topic?: st
     updated_at: now(),
     deleted_at: null,
     ...(projectId ? { project_id: projectId } : {}),
+    ...(milestoneId ? { milestone_id: milestoneId } : {}),
     ...(links.length ? { links } : {}),
   };
   const { error } = await ctx.db.from("notes").insert(row);
@@ -421,7 +425,7 @@ export async function addNote(ctx: Ctx, day: string, content: string, topic?: st
 export async function updateNote(
   ctx: Ctx,
   id: string,
-  changes: { content?: string; append?: string; topic?: string | null; day?: string; project_id?: string | null; archived?: boolean; links?: Link[] },
+  changes: { content?: string; append?: string; topic?: string | null; day?: string; project_id?: string | null; milestone_id?: string | null; archived?: boolean; links?: Link[] },
 ) {
   const { data: before, error: e0 } = await ctx.db
     .from("notes")
@@ -454,10 +458,10 @@ export async function updateNote(
     patch.position = Date.now();
     what.push(`verschoben ${note.day} → ${changes.day}`);
   }
-  if (changes.project_id !== undefined) {
-    if (changes.project_id) await getProjectRow(ctx, changes.project_id);
-    patch.project_id = changes.project_id;
-    what.push(changes.project_id ? "Projekt zugeordnet" : "aus Projekt gelöst");
+  if (changes.project_id !== undefined || changes.milestone_id !== undefined) {
+    const assigned = await resolveAssignment(ctx, changes.project_id, changes.milestone_id);
+    Object.assign(patch, assigned.patch);
+    what.push(assigned.text);
   }
   if (changes.archived !== undefined) {
     patch.archived_at = changes.archived ? now() : null;
@@ -481,6 +485,7 @@ export async function updateNote(
     tag: row.day,
     thema: row.topic_id ? (names.get(row.topic_id) ?? null) : null,
     projekt_id: row.project_id ?? null,
+    meilenstein_id: row.milestone_id ?? null,
     archiviert: Boolean(row.archived_at),
     text: row.content,
     links: linkView(row.links),
@@ -980,7 +985,7 @@ interface ProjectItemRow {
 }
 
 const ITEM_EMOJI = { milestone: "🏁", event: "📅" } as const;
-const MISSING_PROJECTS = "Projekte sind noch nicht eingerichtet: supabase/migrations/0007_projects.sql und 0010_task_milestones.sql in Supabase ausführen.";
+const MISSING_PROJECTS = "Projekte sind noch nicht eingerichtet: supabase/migrations/0007_projects.sql, 0010_task_milestones.sql und 0011_note_milestones.sql in Supabase ausführen.";
 
 function projectsError(error: { code?: string } | null) {
   if (error?.code === "PGRST205" || error?.code === "42P01" || error?.code === "PGRST204" || error?.code === "42703") return new Error(MISSING_PROJECTS);
@@ -1071,7 +1076,7 @@ export async function projectDetail(ctx: Ctx, id: string) {
   const [{ data: items, error: e1 }, { data: tasks, error: e2 }, { data: notes, error: e3 }] = await Promise.all([
     ctx.db.from("project_items").select("*").eq("user_id", ctx.userId).eq("project_id", id).is("deleted_at", null).order("day"),
     ctx.db.from("tasks").select("*").eq("user_id", ctx.userId).eq("project_id", id).is("deleted_at", null),
-    ctx.db.from("notes").select("id, day, content, archived_at").eq("user_id", ctx.userId).eq("project_id", id).is("deleted_at", null).order("day", { ascending: false }).limit(50),
+    ctx.db.from("notes").select("*").eq("user_id", ctx.userId).eq("project_id", id).is("deleted_at", null).order("day", { ascending: false }).limit(50),
   ]);
   for (const e of [e1, e2, e3]) if (e) throw projectsError(e);
   return {
@@ -1088,7 +1093,7 @@ export async function projectDetail(ctx: Ctx, id: string) {
     aufgaben: ((tasks ?? []) as TaskRow[]).map(view),
     notizen: (notes ?? [])
       .filter((n) => !n.archived_at)
-      .map((n) => ({ id: n.id, tag: n.day, auszug: String(n.content).slice(0, 300) })),
+      .map((n) => ({ id: n.id, tag: n.day, meilenstein_id: n.milestone_id ?? undefined, auszug: String(n.content).slice(0, 300) })),
   };
 }
 
@@ -1173,30 +1178,33 @@ export async function updateProjectItem(
  * projectId undefined = Projekt behalten (nur Meilenstein ändern). Ein Meilenstein bringt sein
  * Projekt mit; ohne Meilenstein wird eine bisherige Zuordnung gelöst.
  */
+async function resolveAssignment(ctx: Ctx, projectId: string | null | undefined, milestoneId: string | null | undefined) {
+  if (projectId === undefined && milestoneId === undefined) throw new Error("project_id oder milestone_id angeben.");
+  if (projectId === null && milestoneId) throw new Error("Mit milestone_id kann project_id nicht null sein.");
+  if (milestoneId) projectId = (await getMilestone(ctx, milestoneId, projectId)).project_id;
+  else if (projectId) await getProjectRow(ctx, projectId);
+  return {
+    patch: { ...(projectId !== undefined ? { project_id: projectId } : {}), milestone_id: milestoneId ?? null },
+    text: milestoneId ? "einem Meilenstein zugeordnet" : projectId ? "einem Projekt zugeordnet" : projectId === null ? "aus Projekt gelöst" : "vom Meilenstein gelöst",
+  };
+}
+
 export async function assignProject(
   ctx: Ctx,
   target: { taskId?: string; noteId?: string },
   projectId: string | null | undefined,
   milestoneId?: string | null,
 ) {
-  if (projectId === undefined && milestoneId === undefined) throw new Error("project_id oder milestone_id angeben.");
-  if (projectId === null && milestoneId) throw new Error("Mit milestone_id kann project_id nicht null sein.");
-  if (milestoneId && !target.taskId) throw new Error("Nur Aufgaben können an einem Meilenstein hängen.");
-  if (milestoneId) projectId = (await getMilestone(ctx, milestoneId, projectId)).project_id;
-  else if (projectId) await getProjectRow(ctx, projectId);
+  const { patch, text } = await resolveAssignment(ctx, projectId, milestoneId);
   const table = target.taskId ? "tasks" : "notes";
   const id = target.taskId ?? target.noteId;
   if (!id) throw new Error("task_id oder note_id angeben.");
   const { data: before, error: e0 } = await ctx.db.from(table).select("*").eq("user_id", ctx.userId).eq("id", id).is("deleted_at", null).maybeSingle();
   if (e0) throw e0;
   if (!before) throw new Error(`${table === "tasks" ? "Aufgabe" : "Notiz"} ${id} nicht gefunden.`);
-  const { data, error } = await ctx.db.from(table).update({
-    ...(projectId !== undefined ? { project_id: projectId } : {}),
-    ...(table === "tasks" ? { milestone_id: milestoneId ?? null } : {}),
-    updated_at: now(),
-  }).eq("user_id", ctx.userId).eq("id", id).select("*").single();
+  const { data, error } = await ctx.db.from(table).update({ ...patch, updated_at: now() }).eq("user_id", ctx.userId).eq("id", id).select("*").single();
   const err = projectsError(error);
   if (err) throw err;
-  await ctx.log(table, id, before, data, `${table === "tasks" ? `Aufgabe „${before.title}“` : "Notiz"} ${milestoneId ? "einem Meilenstein zugeordnet" : projectId ? "einem Projekt zugeordnet" : projectId === null ? "aus Projekt gelöst" : "vom Meilenstein gelöst"}`);
-  return { id, projekt_id: data.project_id ?? null, meilenstein_id: table === "tasks" ? (data.milestone_id ?? null) : undefined };
+  await ctx.log(table, id, before, data, `${table === "tasks" ? `Aufgabe „${before.title}“` : "Notiz"} ${text}`);
+  return { id, projekt_id: data.project_id ?? null, meilenstein_id: data.milestone_id ?? null };
 }

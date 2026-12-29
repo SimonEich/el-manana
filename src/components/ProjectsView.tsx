@@ -14,15 +14,13 @@ import {
   itemsForProject,
   notesForProject,
   removeProjectItem,
-  setTaskProject,
   tasksForProject,
-  toggleTask,
   updateProject,
   updateProjectItem,
 } from "@/lib/repo";
-import { linksIn, mergeLinks } from "@/lib/links";
 import EmojiPicker from "./EmojiPicker";
-import { LinkButtons } from "./Links";
+import NoteCard from "./NoteCard";
+import TaskRow from "./TaskRow";
 
 export const ITEM_EMOJI: Record<ProjectItemKind, string> = { milestone: "🏁", event: "📅" };
 
@@ -145,6 +143,9 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
   const tasks = useLiveQuery(() => tasksForProject(id), [id]);
   const notes = useLiveQuery(() => notesForProject(id), [id]);
   const [editingName, setEditingName] = useState(false);
+  /** null = alles, "none" = ohne Meilenstein, sonst die ID des Meilensteins */
+  const [filter, setFilter] = useState<string | null>(null);
+  const [newNoteId, setNewNoteId] = useState<string | null>(null);
 
   if (project === undefined) return null;
   if (project === null) {
@@ -156,11 +157,17 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
   }
 
   const t = today();
-  const openTasks = (tasks ?? []).filter((x) => x.status === "open");
-  const doneTasks = (tasks ?? []).filter((x) => x.status === "done");
   const milestones = (items ?? []).filter((i) => i.kind === "milestone");
   const milestoneIds = new Set(milestones.map((m) => m.id));
-  const looseTasks = [...openTasks, ...doneTasks].filter((x) => !x.milestone_id || !milestoneIds.has(x.milestone_id));
+  // Gelöschte Meilensteine zählen wie keiner, auch als Filter.
+  const milestoneOf = (x: { milestone_id?: string | null }) => (x.milestone_id && milestoneIds.has(x.milestone_id) ? x.milestone_id : "none");
+  const active = filter && (milestoneIds.has(filter) || (filter === "none" && milestones.length > 0)) ? filter : null;
+  const activeMilestone = milestones.find((m) => m.id === active);
+  const inFilter = (x: { milestone_id?: string | null }) => !active || milestoneOf(x) === active;
+  const countedTasks = (tasks ?? []).filter(inFilter);
+  // Ohne Filter stehen Aufgaben mit Meilenstein oben beim Meilenstein.
+  const listedTasks = active ? countedTasks : countedTasks.filter((x) => milestoneOf(x) === "none");
+  const shownNotes = (notes ?? []).filter(inFilter);
 
   return (
     <div className="flex flex-col gap-6">
@@ -225,11 +232,10 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
                 ×
               </button>
               </div>
-              {i.kind === "milestone" && (
+              {i.kind === "milestone" && !active && (
                 <MilestoneTasks
                   milestone={i}
                   tasks={(tasks ?? []).filter((x) => x.milestone_id === i.id)}
-                  milestones={milestones}
                   onOpenDay={onOpenDay}
                 />
               )}
@@ -239,23 +245,49 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
         <AddItem projectId={id} />
       </section>
 
+      {milestones.length > 0 && (
+        <div role="group" aria-label="Nach Meilenstein filtern" className="flex flex-wrap gap-1.5">
+          {[
+            { key: null, label: "Alle" },
+            ...milestones.map((m) => ({ key: m.id, label: `🏁 ${m.title}` })),
+            { key: "none", label: "Ohne Meilenstein" },
+          ].map(({ key, label }) => (
+            <button
+              key={key ?? "all"}
+              type="button"
+              aria-pressed={active === key}
+              onClick={() => setFilter(key)}
+              className={`max-w-full truncate rounded-full border px-3 py-1 text-xs ${
+                active === key
+                  ? "border-orange-600 bg-orange-600 text-white"
+                  : "border-neutral-300 text-neutral-600 hover:border-orange-500 dark:border-neutral-700 dark:text-neutral-300"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Aufgaben */}
       <section>
         <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-neutral-500">
-          ✅ Aufgaben <span className="font-normal normal-case text-neutral-400">{doneTasks.length} / {(tasks ?? []).length} erledigt</span>
+          ✅ Aufgaben <span className="font-normal normal-case text-neutral-400">{countedTasks.filter((x) => x.status === "done").length} / {countedTasks.length} erledigt</span>
         </h3>
-        <ul className="flex flex-col gap-1">
-          {looseTasks.map((task) => (
-            <ProjectTask key={task.id} task={task} milestones={milestones} onOpenDay={onOpenDay} />
+        <ul className="flex flex-col gap-2">
+          {listedTasks.map((task) => (
+            <ProjectTask key={task.id} task={task} onOpenDay={onOpenDay} />
           ))}
         </ul>
-        {looseTasks.length < (tasks ?? []).length && (
+        {listedTasks.length < countedTasks.length && (
           <p className="mt-1 text-xs text-neutral-500">
-            {(tasks ?? []).length - looseTasks.length} weitere oben bei den Meilensteinen.
+            {countedTasks.length - listedTasks.length} weitere oben bei den Meilensteinen.
           </p>
         )}
-        <QuickAdd placeholder="Aufgabe hinzufügen (landet im Backlog)" onAdd={(title) => addTask(title, null, id)} />
-        <p className="mt-1 text-xs text-neutral-500">Tipp: Aufgaben auf der Tagesseite über ⋯ → Projekt zuordnen, auch direkt einem Meilenstein.</p>
+        <QuickAdd
+          placeholder={activeMilestone ? `Aufgabe für „${activeMilestone.title}“ (landet im Backlog)` : "Aufgabe hinzufügen (landet im Backlog)"}
+          onAdd={(title) => addTask(title, null, id, activeMilestone?.id)}
+        />
       </section>
 
       {/* Notizen */}
@@ -264,27 +296,20 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
           <h3 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">📝 Notizen</h3>
           <button
             type="button"
-            onClick={async () => {
-              await addNote(t, null, id);
-              onOpenDay(t);
-            }}
+            onClick={async () => setNewNoteId(await addNote(t, null, id, activeMilestone?.id))}
             className="text-sm text-orange-700 hover:underline dark:text-orange-400"
           >
-            + Notiz heute
+            + Notiz
           </button>
         </div>
-        {notes && notes.length === 0 && <p className="text-sm text-neutral-400">Noch keine Notizen zugeordnet.</p>}
-        <ul className="flex flex-col gap-2">
-          {notes?.map((n) => (
-            <li key={n.id} className="rounded-xl border border-black/10 p-3 text-sm dark:border-white/10">
-              <button type="button" onClick={() => onOpenDay(n.day)} className="mb-1 text-xs font-medium text-orange-700 hover:underline dark:text-orange-400">
-                {formatDayShort(n.day)} →
-              </button>
-              <p className="mb-1 line-clamp-4 whitespace-pre-wrap">{n.content || (n.links?.length ? "" : "(leer)")}</p>
-              <LinkButtons links={mergeLinks(n.links, linksIn(n.content))} />
-            </li>
+        {notes && shownNotes.length === 0 && (
+          <p className="text-sm text-neutral-400">{active ? "Keine Notizen für diesen Filter." : "Noch keine Notizen zugeordnet."}</p>
+        )}
+        <div className="flex flex-col gap-3">
+          {shownNotes.map((n) => (
+            <NoteCard key={n.id} note={n} autoFocus={n.id === newNoteId} onOpenDay={onOpenDay} />
           ))}
-        </ul>
+        </div>
       </section>
 
       <ArchiveButton project={project} onDone={onBack} />
@@ -292,45 +317,18 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
   );
 }
 
-/** Aufgabe im Projekt, mit Auswahl des Meilensteins. */
-function ProjectTask({ task, milestones, onOpenDay }: { task: Task; milestones: ProjectItem[]; onOpenDay: (day: string) => void }) {
-  const current = milestones.find((m) => m.id === task.milestone_id);
+/** Aufgabe im Projekt: dieselbe Zeile wie in der Tagesansicht, Hinweise direkt darunter. */
+function ProjectTask({ task, onOpenDay }: { task: Task; onOpenDay: (day: string) => void }) {
+  const [message, setMessage] = useState<string | null>(null);
   return (
-    <li className="flex items-center gap-2 text-sm">
-      <input type="checkbox" checked={task.status === "done"} onChange={() => void toggleTask(task)} aria-label={task.title} className="h-4 w-4 accent-orange-600" />
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-        <span className={`[overflow-wrap:anywhere] ${task.status === "done" ? "text-neutral-400 line-through" : ""}`}>{task.title}</span>
-        <LinkButtons links={mergeLinks(task.links, linksIn(task.title))} />
-      </div>
-      {milestones.length > 0 && (
-        <label
-          title={current ? "Meilenstein ändern" : "An einen Meilenstein hängen"}
-          className="relative shrink-0 cursor-pointer rounded-md px-1.5 py-0.5 text-xs text-neutral-500 focus-within:ring-2 focus-within:ring-orange-500/40 hover:bg-neutral-100 dark:hover:bg-neutral-800"
-        >
-          🏁 {current ? "ändern" : "zuordnen"}
-          <select
-            value={current?.id ?? ""}
-            onChange={(e) => void setTaskProject(task.id, task.project_id ?? null, e.target.value || null)}
-            aria-label={`Meilenstein für ${task.title}`}
-            className="absolute inset-0 w-full cursor-pointer opacity-0"
-          >
-            <option value="">Ohne Meilenstein</option>
-            {milestones.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.title} ({formatDayShort(m.day)})
-              </option>
-            ))}
-          </select>
-        </label>
+    <>
+      <TaskRow task={task} day={task.day} onMessage={setMessage} onOpenDay={onOpenDay} />
+      {message && (
+        <li role="status" className="px-3 text-sm text-orange-700 dark:text-orange-400">
+          {message}
+        </li>
       )}
-      {task.day ? (
-        <button type="button" onClick={() => onOpenDay(task.day!)} className="shrink-0 text-xs text-orange-700 hover:underline dark:text-orange-400">
-          {formatDayShort(task.day)}
-        </button>
-      ) : (
-        <span className="shrink-0 text-xs text-neutral-400">📥 Backlog</span>
-      )}
-    </li>
+    </>
   );
 }
 
@@ -338,22 +336,20 @@ function ProjectTask({ task, milestones, onOpenDay }: { task: Task; milestones: 
 function MilestoneTasks({
   milestone,
   tasks,
-  milestones,
   onOpenDay,
 }: {
   milestone: ProjectItem;
   tasks: Task[];
-  milestones: ProjectItem[];
   onOpenDay: (day: string) => void;
 }) {
   const [adding, setAdding] = useState(false);
   const done = tasks.filter((x) => x.status === "done").length;
   return (
-    <div className="mb-2 ml-6 mt-1 flex flex-col gap-1">
+    <div className="mb-2 mt-1 flex flex-col gap-1.5 sm:ml-6">
       {tasks.length > 0 && (
-        <ul className="flex flex-col gap-1">
+        <ul className="flex flex-col gap-2">
           {tasks.map((task) => (
-            <ProjectTask key={task.id} task={task} milestones={milestones} onOpenDay={onOpenDay} />
+            <ProjectTask key={task.id} task={task} onOpenDay={onOpenDay} />
           ))}
         </ul>
       )}

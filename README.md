@@ -117,6 +117,8 @@ Einmalig `supabase/migrations/0007_projects.sql` im Supabase-SQL-Editor ausführ
 - **📁 Projekte** (eigener Reiter): Projekt mit Emoji anlegen. Darin gibt es 🏁 Meilensteine und 📅 Termine mit Datum (Termine optional mit Uhrzeit), Aufgaben mit Fortschrittsbalken und Notizen.
   Aufgaben ordnest du über ⋯ → „📁 Projekt …“ zu, Notizen über die Projektauswahl neben dem Thema. Danach zeigt die Aufgabe das Projekt-Emoji.
   Aufgaben können auch an einem 🏁 Meilenstein hängen: im selben Menü unter dem Projekt oder im Projekt selbst („+ Aufgabe“ beim Meilenstein bzw. „🏁 zuordnen“). Migration: `0010_task_milestones.sql`.
+  Im Projekt bearbeitest du Aufgaben und Notizen wie in der Tagesansicht (Titel, Größe, Tag, Deadline, Links, Projekt, Meilenstein).
+  Auch Notizen können an einem Meilenstein hängen (Migration `0011_note_milestones.sql`). Mit den Filter-Knöpfen im Projekt zeigst du nur Aufgaben und Notizen eines Meilensteins.
 - Meilensteine und Projekttermine erscheinen unter „Termine“ auf der Tagesseite, in der Woche und im Monat (🏁 / 📌).
 - **Trainings-Emoji:** Auf der Trainingsseite auf das Emoji tippen, um ein Emoji vorzuschlagen oder ein eigenes einzugeben. Es gilt für diese Trainingsart künftig und im Wochenplan.
 - **Handy:** Die Reiter oben zeigen nur Emojis (☀️ 📅 📁 📝 📥).
