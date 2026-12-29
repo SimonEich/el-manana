@@ -4,7 +4,7 @@
  * Ziel: Die App startet auch ohne Internet. Die Daten selbst liegen in IndexedDB
  * (src/lib/db.ts) – hier geht es nur um die App-Dateien.
  *
- *   Seiten (HTML)       Netz zuerst, offline die zuletzt gespeicherte Version
+ *   Seiten (HTML)       Netz zuerst (höchstens 2 s), sonst die zuletzt gespeicherte Version
  *   /_next/static/*     Cache zuerst (Dateinamen enthalten einen Hash, ändern sich nie)
  *   Icons, Manifest     aus dem Cache, im Hintergrund aktualisieren
  *   Supabase & Co.      werden nicht angefasst (andere Domain)
@@ -15,6 +15,8 @@ const PAGES = `el-manana-pages-${VERSION}`;
 const STATIC = `el-manana-static-${VERSION}`;
 const ASSETS = `el-manana-assets-${VERSION}`;
 const MAX_STATIC_ENTRIES = 300;
+/** So lange darf der Server beim Öffnen brauchen, dann kommt die gespeicherte Seite. */
+const PAGE_TIMEOUT_MS = 2000;
 
 const SHELL = ["/", "/login", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
@@ -79,7 +81,7 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname.startsWith("/auth/")) return; // Login-Rückweg nie aus dem Cache
 
   if (request.mode === "navigate") {
-    event.respondWith(networkFirstPage(request));
+    event.respondWith(networkFirstPage(event));
   } else if (url.pathname.startsWith("/_next/static/")) {
     event.respondWith(cacheFirst(request, STATIC));
   } else if (url.pathname.startsWith("/icons/") || url.pathname === "/manifest.webmanifest" || /\.(png|ico|svg|woff2?)$/.test(url.pathname)) {
@@ -88,23 +90,53 @@ self.addEventListener("fetch", (event) => {
   // Alles andere (z. B. RSC-Anfragen) geht normal ans Netz.
 });
 
-async function networkFirstPage(request) {
+/**
+ * Seite aus dem Netz, aber nie lange warten: ohne Internet sofort, bei hängendem Netz nach
+ * PAGE_TIMEOUT_MS die gespeicherte Version. Eine späte Antwort landet noch im Cache.
+ */
+async function networkFirstPage(event) {
+  const { request } = event;
   const cache = await caches.open(PAGES);
-  try {
-    const response = await fetch(request);
-    // Nur echte Seiten speichern, keine Weiterleitungen (sonst landet z. B. /login unter /).
-    if (response.ok && !response.redirected) {
-      await cache.put(stripSearch(request.url), response.clone());
-    }
-    return response;
-  } catch {
-    const path = new URL(request.url).pathname;
-    const cached =
-      (await cache.match(stripSearch(request.url))) ??
-      (path !== "/login" ? await cache.match("/") : undefined) ??
-      (await cache.match("/login"));
-    return cached ?? offlinePage();
-  }
+  const cached = await cachedPage(cache, request);
+  if (cached && !self.navigator.onLine) return cached;
+
+  const network = fetch(request);
+  event.waitUntil(network.then((response) => storePage(cache, request.url, response.clone())).catch(() => undefined));
+  if (!cached) return network.catch(() => offlinePage());
+
+  const timeout = new Promise((resolve) => setTimeout(() => resolve(cached), PAGE_TIMEOUT_MS));
+  return Promise.race([network.catch(() => cached), timeout]);
+}
+
+async function cachedPage(cache, request) {
+  const path = new URL(request.url).pathname;
+  return (
+    (await cache.match(stripSearch(request.url))) ??
+    (path !== "/login" ? await cache.match("/") : undefined) ??
+    (await cache.match("/login"))
+  );
+}
+
+/**
+ * Seite erst speichern, wenn auch alle ihre Skripte und Styles gespeichert sind. Sonst würde
+ * nach einem Update offline eine Seite geladen, deren Dateien fehlen.
+ */
+async function storePage(cache, url, response) {
+  // Nur echte Seiten speichern, keine Weiterleitungen (sonst landet z. B. /login unter /).
+  if (!response.ok || response.redirected) return;
+  const html = await response.clone().text();
+  const files = new Set(html.match(/\/_next\/static\/[^"'\\\s<>)]+\.(?:js|css|woff2)[^"'\\\s<>)]*/g) ?? []);
+  const statics = await caches.open(STATIC);
+  await Promise.all(
+    [...files].map(async (file) => {
+      const href = new URL(file.replaceAll("&amp;", "&"), self.location.origin).href;
+      if (await statics.match(href)) return;
+      const res = await fetch(href);
+      if (!res.ok) throw new Error(`${href}: HTTP ${res.status}`);
+      await statics.put(href, res);
+    }),
+  );
+  await cache.put(stripSearch(url), response);
 }
 
 async function cacheFirst(request, cacheName) {
@@ -131,7 +163,7 @@ async function staleWhileRevalidate(request, cacheName) {
 async function cacheIfOk(cache, url) {
   try {
     const response = await fetch(url, { credentials: "same-origin" });
-    if (response.ok && !response.redirected) await cache.put(stripSearch(url), response);
+    await storePage(cache, url, response);
   } catch {
     // offline beim Installieren – dann eben beim nächsten Mal
   }

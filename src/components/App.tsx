@@ -32,7 +32,9 @@ const TABS: { key: Tab; label: string; emoji: string }[] = [
 export default function App() {
   use(browser("Die App liest lokale Daten aus IndexedDB."));
 
-  const [userId, setUserId] = useState<string | null | undefined>(undefined);
+  // Mit dem zuletzt angemeldeten Nutzer sofort starten: die Daten liegen auf dem Gerät. Die Anmeldung
+  // wird im Hintergrund geprüft; ohne Netz kann das Erneuern des Tokens bis zu 30 s dauern.
+  const [userId, setUserId] = useState<string | null | undefined>(startUser);
   const [tab, setTab] = useState<Tab>("day");
   const [day, setDay] = useState(today);
   const [passwordOpen, setPasswordOpen] = useState(false);
@@ -56,7 +58,7 @@ export default function App() {
       setUserId(id);
       writeLastUser(id);
     };
-    // Offline kann das Login-Token nicht erneuert werden. Dann mit dem zuletzt angemeldeten
+    // Ohne (funktionierendes) Netz kann das Login-Token nicht erneuert werden. Dann mit dem zuletzt angemeldeten
     // Nutzer lokal weiterarbeiten; der Sync holt die Anmeldung nach, sobald Internet da ist.
     const applyOrKeepOffline = (id: string | null, failed: boolean) => {
       const last = readLastUser();
@@ -72,6 +74,8 @@ export default function App() {
       .then(({ data, error }) => applyOrKeepOffline(data.session?.user.id ?? null, Boolean(error)))
       .catch(() => applyOrKeepOffline(null, true));
     const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      // Die erste Meldung ist auch bei einem Netzfehler leer; dafür ist getSession oben zuständig.
+      if (event === "INITIAL_SESSION") return;
       if (event === "SIGNED_OUT") apply(null);
       else applyOrKeepOffline(session?.user.id ?? null, false);
     });
@@ -279,6 +283,14 @@ function readLastUser(): string | null {
   } catch {
     return null;
   }
+}
+
+/** Startwert beim Öffnen; setzt den Nutzer gleich auch für die Abfragen der Kinder. */
+function startUser(): string | undefined {
+  const last = supabaseConfigured ? readLastUser() : null;
+  if (!last) return undefined;
+  setCurrentUser(last);
+  return last;
 }
 
 function writeLastUser(id: string | null) {

@@ -81,6 +81,12 @@ export async function syncNow(): Promise<void> {
       }
       emit("syncing");
       try {
+        // Nie ohne gültige Anmeldung abgleichen: der Server würde Änderungen still verwerfen.
+        const { data } = await getSupabase().auth.getSession();
+        if (!data.session) {
+          emit("offline");
+          return;
+        }
         const notice = await push();
         await pull();
         emit("idle", notice);
