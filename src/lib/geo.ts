@@ -25,21 +25,49 @@ export async function geoPermission(): Promise<PermissionState | "unsupported"> 
   return perm?.state ?? "prompt";
 }
 
-/** Aktuellen Standort holen (fragt ggf. nach Erlaubnis). */
-export function currentPosition(): Promise<Pos> {
-  return new Promise((resolve, reject) =>
+/** In dieser Sitzung abgelehnt: im Hintergrund nicht noch einmal fragen. */
+let refused = false;
+let pending: Promise<Pos> | null = null;
+
+/**
+ * Darf der Standort im Hintergrund geholt werden? Safari meldet oft "prompt", obwohl der Nutzer
+ * zugestimmt hat. Darum zählt auch, dass er den Standort auf diesem Gerät schon einmal freigegeben hat.
+ */
+export async function mayLocate(): Promise<boolean> {
+  const perm = await geoPermission();
+  return perm === "granted" || (perm === "prompt" && !refused && lastPosition() !== null);
+}
+
+/**
+ * Aktuellen Standort holen (fragt ggf. nach Erlaubnis). Höchstens 5 Minuten alt,
+ * mit `fresh` immer neu bestimmt. Gleichzeitige Aufrufe teilen sich eine Abfrage.
+ */
+export function currentPosition(fresh = false): Promise<Pos> {
+  if (pending && !fresh) return pending;
+  const request = new Promise<Pos>((resolve, reject) =>
     navigator.geolocation.getCurrentPosition(
       (p) => {
+        refused = false;
         const pos = { lat: Number(p.coords.latitude.toFixed(2)), lon: Number(p.coords.longitude.toFixed(2)) };
         localStorage.setItem(POS_KEY, JSON.stringify(pos));
         window.dispatchEvent(new Event("el-manana-pos"));
         resolve(pos);
       },
-      reject,
-      { maximumAge: 60 * 60 * 1000, timeout: 15000 },
+      (e) => {
+        if (e.code === 1) refused = true;
+        reject(e);
+      },
+      { maximumAge: fresh ? 0 : 5 * 60 * 1000, timeout: 15000 },
     ),
-  );
+  ).finally(() => {
+    if (pending === request) pending = null;
+  });
+  pending = request;
+  return request;
 }
+
+/** Ab dieser Entfernung (km) gelten Wetter und Wellen als veraltet. */
+export const MOVED_KM = 5;
 
 /** Entfernung in km (Haversine). */
 export function distanceKm(a: Pos, b: Pos): number {

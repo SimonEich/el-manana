@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useEffectEvent, useState } from "react";
-import { currentPosition, geoPermission } from "@/lib/geo";
-import { formatHeight, useSurf, wavelength } from "@/lib/surf";
+import { currentPosition, distanceKm, geoPermission, lastPosition, mayLocate, MOVED_KM, type Pos } from "@/lib/geo";
+import { formatHeight, surfHere, useSurf, wavelength } from "@/lib/surf";
 
 /**
  * Wetter am aktuellen Standort für den gewählten Tag: 5 Tageszeiten mit Emoji und Temperatur.
@@ -36,6 +36,8 @@ interface Slot {
 
 interface Cached {
   at: number;
+  /** Ort der Daten (fehlt in älteren Speicherständen) */
+  pos?: Pos;
   days: Record<string, Slot[]>;
 }
 
@@ -62,8 +64,8 @@ function readCache(): Cached | null {
   }
 }
 
-async function load(): Promise<Cached> {
-  const { lat, lon } = await currentPosition();
+async function load(pos: Pos): Promise<Cached> {
+  const { lat, lon } = pos;
   const url =
     `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
     `&hourly=temperature_2m,weather_code,is_day&timezone=auto` +
@@ -91,7 +93,7 @@ async function load(): Promise<Cached> {
     }
     if (slots.length === SLOTS.length) days[day] = slots;
   }
-  const data = { at: Date.now(), days };
+  const data = { at: Date.now(), pos, days };
   localStorage.setItem(STORE, JSON.stringify(data));
   return data;
 }
@@ -99,26 +101,51 @@ async function load(): Promise<Cached> {
 export default function Weather({ day }: { day: string }) {
   const [data, setData] = useState<Cached | null>(readCache);
   const [state, setState] = useState<"idle" | "ask" | "denied">("idle");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [locating, setLocating] = useState(false);
   const surf = useSurf();
 
   async function refresh(fromClick: boolean) {
     const cached = readCache();
-    if (cached && Date.now() - cached.at < MAX_AGE && !fromClick) return;
     // Ohne erteilte Erlaubnis nicht ungefragt nachfragen: erst nach Tipp auf den Knopf.
-    if (!fromClick) {
+    if (!fromClick && !(await mayLocate())) {
       const perm = await geoPermission();
-      if (perm === "unsupported") return;
-      if (perm !== "granted") {
-        if (!cached) setState(perm === "denied" ? "denied" : "ask");
-        return;
-      }
+      if (perm !== "unsupported" && !cached) setState(perm === "denied" ? "denied" : "ask");
+      return;
+    }
+    if (fromClick) {
+      setNotice("Wird bestimmt …");
+      setLocating(true);
+    }
+    let pos: Pos | null;
+    let problem = "";
+    try {
+      pos = await currentPosition(fromClick);
+    } catch (e) {
+      const blocked = (e as GeolocationPositionError).code === 1;
+      if (blocked) setState("denied");
+      problem = blocked ? "Standort ist blockiert" : "Standort nicht gefunden";
+      pos = lastPosition();
     }
     try {
-      setData(await load());
-      setState("idle");
-    } catch (e) {
-      if ((e as GeolocationPositionError).code === 1) setState("denied");
+      const fresh = cached?.pos && pos && distanceKm(cached.pos, pos) <= MOVED_KM && Date.now() - cached.at < MAX_AGE;
+      if (pos && (fromClick || !fresh)) {
+        setData(await load(pos));
+        if (!problem) setState("idle");
+      }
+    } catch {
+      problem ||= "Wetter gerade nicht erreichbar";
     }
+    if (!fromClick) return;
+    setLocating(false);
+    if (problem) return setNotice(`⚠️ ${problem}${cached ? ", letzter Stand bleibt" : ""}`);
+    const sea = await surfHere().catch(() => undefined);
+    const time = new Date().toLocaleTimeString("de-CH", { hour: "2-digit", minute: "2-digit" });
+    setNotice(
+      sea === undefined
+        ? "⚠️ Wellen gerade nicht erreichbar"
+        : `Aktualisiert ${time}${sea?.km === null ? " · kein Meer im Umkreis von 100 km" : ""}`,
+    );
   }
 
   const refreshInBackground = useEffectEvent(() => void refresh(false));
@@ -160,12 +187,14 @@ export default function Weather({ day }: { day: string }) {
   const summary =
     slots.map((s) => `${s.label} (${s.hour} Uhr): ${s.temp}° ${s.text}`).join(", ") + (wave ? `. ${waveText}` : "");
   return (
+    <div className="-mt-4 flex flex-col items-center gap-1">
     <button
       type="button"
       onClick={() => void refresh(true)}
+      disabled={locating}
       title={`${summary} – tippen zum Aktualisieren`}
       aria-label={`Wetter. ${summary}`}
-      className="-mt-4 grid w-full grid-cols-5 rounded-xl bg-neutral-100 px-2 py-2 text-sm tabular-nums text-neutral-700 hover:bg-neutral-200/70 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800"
+      className="grid w-full grid-cols-5 rounded-xl bg-neutral-100 px-2 py-2 text-sm tabular-nums text-neutral-700 hover:bg-neutral-200/70 dark:bg-neutral-900 dark:text-neutral-300 dark:hover:bg-neutral-800"
     >
       {slots.map((s) => (
         <span key={s.hour} className="flex flex-col items-center gap-0.5 leading-tight">
@@ -190,5 +219,17 @@ export default function Weather({ day }: { day: string }) {
         </span>
       )}
     </button>
+      <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-xs text-neutral-500">
+        <button
+          type="button"
+          onClick={() => void refresh(true)}
+          disabled={locating}
+          className="rounded-full border border-neutral-300 px-2.5 py-0.5 hover:border-orange-500 hover:text-orange-600 disabled:opacity-50 dark:border-neutral-700"
+        >
+          📍 Standort erneuern
+        </button>
+        <span role="status">{notice}</span>
+      </div>
+    </div>
   );
 }

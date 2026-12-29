@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useEffectEvent, useState } from "react";
-import { currentPosition, distanceKm, geoPermission, lastPosition, type Pos } from "./geo";
+import { currentPosition, distanceKm, geoPermission, lastPosition, mayLocate, MOVED_KM, type Pos } from "./geo";
 
 /**
  * Wellen-Forecast für die nächsten Tage (soweit Daten, bis 16) am nächstgelegenen Meerpunkt (max. 100 km).
@@ -91,34 +91,63 @@ async function load(pos: Pos): Promise<Surf> {
   return data;
 }
 
+let pending: { pos: Pos; promise: Promise<Surf> } | null = null;
+
 /**
- * Wellen-Forecast am aktuellen Standort. Fragt nie selbst nach dem Standort:
- * nutzt ihn nur, wenn er erlaubt ist (z. B. über das Wetter oben).
+ * Wellen für den zuletzt bekannten Standort: aus dem Speicher, solange sie frisch sind und
+ * man nicht umgezogen ist, sonst neu geladen. null = noch kein Standort bekannt.
+ */
+export async function surfHere(): Promise<Surf | null> {
+  const pos = lastPosition();
+  if (!pos) return null;
+  const cached = readCache();
+  // Im Landesinneren ändert sich nichts, solange man nicht umzieht: 24 h statt 3 h.
+  const maxAge = cached?.km === null ? 24 * 60 * 60 * 1000 : MAX_AGE;
+  if (cached && distanceKm(cached.pos, pos) <= MOVED_KM && Date.now() - cached.at < maxAge) return cached;
+  if (pending && distanceKm(pending.pos, pos) <= MOVED_KM) return pending.promise;
+  const promise = load(pos).finally(() => {
+    if (pending?.promise === promise) pending = null;
+  });
+  pending = { pos, promise };
+  return promise;
+}
+
+/**
+ * Wellen-Forecast am aktuellen Standort. Fragt nie von sich aus zum ersten Mal nach dem
+ * Standort: das passiert nur über den Knopf beim Wetter.
  */
 export function useSurf(): Surf | null {
   const [surf, setSurf] = useState<Surf | null>(readCache);
 
   const refresh = useEffectEvent(async () => {
-    const cached = readCache();
-    const last = lastPosition();
-    const moved = cached && last && distanceKm(cached.pos, last) > 10;
-    // Im Landesinneren ändert sich nichts, solange man nicht umzieht: 24 h statt 3 h.
-    const maxAge = cached?.km === null ? 24 * 60 * 60 * 1000 : MAX_AGE;
-    if (cached && !moved && Date.now() - cached.at < maxAge) return;
-    if ((await geoPermission()) !== "granted") return;
+    if ((await geoPermission()) === "denied") return;
     try {
-      const pos = last && !cached ? last : await currentPosition().catch(() => last);
-      if (pos) setSurf(await load(pos));
+      const next = await surfHere();
+      if (next) setSurf(next);
     } catch {
-      // offline: alten Stand behalten
+      // Offline: alten Stand behalten, aber nicht die Wellen eines anderen Ortes zeigen.
+      const pos = lastPosition();
+      const cached = readCache();
+      if (pos && cached && distanceKm(cached.pos, pos) > MOVED_KM) setSurf(null);
     }
   });
 
+  /** Standort auffrischen; ein neuer Standort meldet sich über das Ereignis. */
+  const locate = useEffectEvent(async () => {
+    if (await mayLocate()) await currentPosition().catch(() => null);
+    await refresh();
+  });
+
   useEffect(() => {
-    void Promise.resolve().then(refresh);
+    void Promise.resolve().then(locate);
     const onPos = () => void refresh();
+    const onVisible = () => document.visibilityState === "visible" && void locate();
     window.addEventListener("el-manana-pos", onPos);
-    return () => window.removeEventListener("el-manana-pos", onPos);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.removeEventListener("el-manana-pos", onPos);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, []);
 
   return surf && surf.km !== null ? surf : null;
