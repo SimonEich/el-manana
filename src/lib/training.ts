@@ -67,6 +67,7 @@ export function sameExercises(a: Exercise[], b: Exercise[]): boolean {
   return a.length === b.length && a.every((e, i) => e.name === b[i].name && e.unit === b[i].unit);
 }
 
+/** Nur Name und Einheit, z. B. für Vorlagen und Wochenplan. */
 export const withoutValues = (list: Exercise[]): Exercise[] => list.map((e) => ({ name: e.name, unit: e.unit, value: null }));
 
 export const unitLabel = (unit: ExerciseUnit) => (unit === "reps" ? "Wdh." : "Min.");

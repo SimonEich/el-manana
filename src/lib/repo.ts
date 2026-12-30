@@ -568,7 +568,7 @@ export async function getTrainingPlan(): Promise<TrainingPlan> {
  */
 export async function setPlanDay(weekday: number, entry: PlanEntry | null, keepDay?: string) {
   const plan = { ...(await getTrainingPlan()) };
-  if (entry) plan[String(weekday)] = { kind: entry.kind, emoji: entry.emoji ?? null, exercises: entry.exercises.map((e) => ({ ...e, value: null })) };
+  if (entry) plan[String(weekday)] = { kind: entry.kind, emoji: entry.emoji ?? null, exercises: withoutValues(entry.exercises) };
   else delete plan[String(weekday)];
   await setSetting(PLAN_KEY, plan);
 
@@ -737,7 +737,7 @@ export async function saveCustomTraining(
       if (w.day >= t) {
         if ((w.emoji ?? null) !== next.emoji) patch.emoji = next.emoji;
         const current = w.exercises ?? [];
-        const untouched = !w.done && current.every((e) => e.value === null);
+        const untouched = !w.done && current.every((e) => e.value === null && e.weight == null);
         if (old && untouched && sameExercises(current, old.exercises) && !sameExercises(current, exercises)) patch.exercises = exercises;
       }
       if (Object.keys(patch).length) await db.workouts.update(w.id, { ...patch, ...stamp() });

@@ -222,7 +222,7 @@ export function mcpHandlerFor(userId: string) {
         "set_training",
         {
           title: "Training setzen",
-          description: `Training für einen Tag eintragen oder ändern: Art wählen, als erledigt markieren, Notiz oder Übungen (mit geschafften Wiederholungen/Minuten) setzen. Arten: ${TRAINING_KINDS.map((k) => k.label).join(", ")} – oder ein eigener Name; gespeicherte eigene Trainings (siehe get_training_plan) bringen ihre Übungen mit. Eine neue Art setzt die Übungen auf Vorschläge zurück.`,
+          description: `Training für einen Tag eintragen oder ändern: Art wählen, als erledigt markieren, Notiz oder Übungen (mit geschafften Wiederholungen/Minuten und Gewicht in kg) setzen. Arten: ${TRAINING_KINDS.map((k) => k.label).join(", ")} – oder ein eigener Name; gespeicherte eigene Trainings (siehe get_training_plan) bringen ihre Übungen mit. Eine neue Art setzt die Übungen auf Vorschläge zurück.`,
           inputSchema: z.object({
             day: date,
             kind: z.string().min(1).max(60).optional(),
@@ -234,6 +234,7 @@ export function mcpHandlerFor(userId: string) {
                   name: z.string().min(1).max(80),
                   unit: z.enum(["reps", "min"]).describe("reps = Wiederholungen, min = Minuten"),
                   value: z.number().min(0).nullable().default(null),
+                  weight: z.number().min(0).max(1000).nullable().optional().describe("Gewicht in kg; weglassen behält das eingetragene, null entfernt es"),
                 }),
               )
               .max(30)

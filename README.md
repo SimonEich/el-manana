@@ -50,7 +50,7 @@ Notizen durchsuchen/anlegen, letzte KI-Änderung rückgängig machen (`src/lib/m
 ## Training
 1. In Supabase `supabase/migrations/0003_training.sql` im SQL Editor ausführen.
 2. Auf der Tagesseite rechts neben „3 Main Tasks“ auf den Training-Button tippen, Art wählen (Joggen, Rücken, Brust …).
-3. In der Detailansicht Übungen abhaken: „Gemacht?“ setzen, Wiederholungen/Minuten freiwillig eintragen.
+3. In der Detailansicht Übungen abhaken: „Gemacht?“ setzen, Wiederholungen/Minuten und Gewicht (kg) freiwillig eintragen.
    Der Button zeigt das Emoji der Art und wird grün, wenn das Training erledigt ist.
 
 Abhaken geht nur bis heute; für kommende Tage lässt sich ein Training nur planen.

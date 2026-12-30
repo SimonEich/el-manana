@@ -70,6 +70,8 @@ export interface Exercise {
   unit: ExerciseUnit;
   /** geschaffte Wiederholungen bzw. Minuten – freiwillig */
   value: number | null;
+  /** Gewicht in kg – freiwillig (fehlt bei älteren Einträgen) */
+  weight?: number | null;
 }
 
 /** Training eines Tages (z. B. Rücken, Joggen). */

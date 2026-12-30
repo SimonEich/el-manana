@@ -524,7 +524,7 @@ function WorkoutDetail({ workout, onChange, onRemoved }: { workout: Workout; onC
         <section>
           <h2 className="mb-1 text-sm font-semibold uppercase tracking-wide text-neutral-500">Übungen</h2>
           <p className="mb-3 text-xs text-neutral-500">
-            Wiederholungen oder Minuten eintragen ist freiwillig. Reihenfolge am Griff ⋮⋮ verschieben.
+            Wiederholungen, Minuten und Gewicht eintragen ist freiwillig. Reihenfolge am Griff ⋮⋮ verschieben.
           </p>
           <SortableList
             items={exercises}
@@ -566,6 +566,31 @@ function WorkoutDetail({ workout, onChange, onRemoved }: { workout: Workout; onC
   );
 }
 
+const numberText = (n: number | null | undefined) => (n == null ? "" : String(n).replace(".", ","));
+
+/** Zahl ab 0 mit Komma oder Punkt; alles andere zählt als leer. */
+function parseNumber(text: string): number | null {
+  const clean = text.trim().replace(",", ".");
+  const num = Number(clean);
+  return clean === "" || !Number.isFinite(num) || num < 0 ? null : num;
+}
+
+function NumberField({ value, onChange, onCommit, label }: { value: string; onChange: (v: string) => void; onCommit: () => void; label: string }) {
+  return (
+    <input
+      type="text"
+      inputMode="decimal"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      onBlur={onCommit}
+      onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+      placeholder="–"
+      aria-label={label}
+      className="w-14 rounded-lg border border-neutral-300 bg-transparent px-2 py-1 text-right text-sm outline-none focus:border-orange-500 dark:border-neutral-700"
+    />
+  );
+}
+
 function ExerciseRow({
   exercise,
   drag,
@@ -577,14 +602,23 @@ function ExerciseRow({
   onSave: (next: Exercise) => void;
   onRemove: () => void;
 }) {
-  const [value, setValue] = useState(exercise.value === null ? "" : String(exercise.value));
+  const [value, setValue] = useState(numberText(exercise.value));
+  const [weight, setWeight] = useState(numberText(exercise.weight));
+  const [prev, setPrev] = useState(exercise);
+  // Änderungen von außen (anderes Gerät, Claude) übernehmen, sonst würde der nächste Eintrag sie überschreiben.
+  if (exercise.value !== prev.value || exercise.weight !== prev.weight) {
+    setPrev(exercise);
+    if (exercise.value !== prev.value) setValue(numberText(exercise.value));
+    if (exercise.weight !== prev.weight) setWeight(numberText(exercise.weight));
+  }
 
   function commit(nextUnit = exercise.unit) {
-    const trimmed = value.trim().replace(",", ".");
-    const num = trimmed === "" ? null : Number(trimmed);
-    const clean = num === null || !Number.isFinite(num) || num < 0 ? null : num;
-    if (clean === exercise.value && nextUnit === exercise.unit) return;
-    onSave({ ...exercise, value: clean, unit: nextUnit });
+    const next = { value: parseNumber(value), weight: parseNumber(weight) };
+    // Ungültiges (z. B. Buchstaben) wieder aus dem Feld nehmen
+    setValue(numberText(next.value));
+    setWeight(numberText(next.weight));
+    if (next.value === exercise.value && next.weight === (exercise.weight ?? null) && nextUnit === exercise.unit) return;
+    onSave({ ...exercise, ...next, unit: nextUnit });
   }
 
   return (
@@ -605,28 +639,32 @@ function ExerciseRow({
       >
         ⋮⋮
       </button>
-      <span className="min-w-0 flex-1 text-sm">{exercise.name}</span>
-      <input
-        type="text"
-        inputMode="decimal"
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        onBlur={() => commit()}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") e.currentTarget.blur();
-        }}
-        placeholder="–"
-        aria-label={`${exercise.name}: ${exercise.unit === "reps" ? "Wiederholungen" : "Minuten"}`}
-        className="w-16 rounded-lg border border-neutral-300 bg-transparent px-2 py-1 text-right text-sm outline-none focus:border-orange-500 dark:border-neutral-700"
-      />
-      <button
-        type="button"
-        onClick={() => commit(exercise.unit === "reps" ? "min" : "reps")}
-        title="Zwischen Wiederholungen und Minuten wechseln"
-        className="w-12 rounded-md px-1 py-1 text-xs text-neutral-500 hover:bg-neutral-200 dark:hover:bg-neutral-800"
-      >
-        {unitLabel(exercise.unit)}
-      </button>
+      {/* Auf schmalen Bildschirmen rutschen die Felder unter den Namen. */}
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="min-w-0 flex-1 basis-32 text-sm [overflow-wrap:anywhere]">{exercise.name}</span>
+        <div className="flex items-center gap-1">
+          <NumberField
+            value={value}
+            onChange={setValue}
+            onCommit={() => commit()}
+            label={`${exercise.name}: ${exercise.unit === "reps" ? "Wiederholungen" : "Minuten"}`}
+          />
+          <button
+            type="button"
+            onClick={() => commit(exercise.unit === "reps" ? "min" : "reps")}
+            title="Zwischen Wiederholungen und Minuten wechseln"
+            className="w-10 rounded-md px-1 py-1 text-xs text-neutral-500 hover:bg-neutral-200 dark:hover:bg-neutral-800"
+          >
+            {unitLabel(exercise.unit)}
+          </button>
+          {(exercise.unit === "reps" || exercise.weight != null) && (
+            <>
+              <NumberField value={weight} onChange={setWeight} onCommit={() => commit()} label={`${exercise.name}: Gewicht in kg`} />
+              <span className="px-1 text-xs text-neutral-500">kg</span>
+            </>
+          )}
+        </div>
+      </div>
       <button
         type="button"
         onClick={onRemove}

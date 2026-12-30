@@ -503,7 +503,7 @@ interface WorkoutRow {
   day: string;
   kind: string;
   done: boolean;
-  exercises: { name: string; unit: "reps" | "min"; value: number | null }[];
+  exercises: { name: string; unit: "reps" | "min"; value: number | null; weight?: number | null }[];
   note: string | null;
   emoji?: string | null;
   updated_at: string;
@@ -520,6 +520,7 @@ export function workoutView(w: WorkoutRow) {
       name: e.name,
       einheit: e.unit === "reps" ? "Wiederholungen" : "Minuten",
       geschafft: e.value,
+      gewicht_kg: e.weight ?? undefined,
     })),
     notiz: w.note ?? undefined,
   };
@@ -600,7 +601,12 @@ export async function setWorkout(
     row.exercises = picked.exercises;
     row.done = false;
   }
-  if (changes.exercises) row.exercises = changes.exercises;
+  if (changes.exercises) {
+    // Gewicht nicht angegeben = behalten, null = entfernen
+    row.exercises = changes.exercises.map((e) =>
+      e.weight === undefined ? { ...e, weight: row.exercises.find((x) => x.name === e.name)?.weight ?? null } : e,
+    );
+  }
   if ("from_plan" in row && (changes.exercises || changes.note !== undefined || (kindKey && kindKey !== before?.kind))) {
     (row as WorkoutRow & { from_plan?: boolean }).from_plan = false;
   }
