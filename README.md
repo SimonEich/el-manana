@@ -118,7 +118,7 @@ Einmalig `supabase/migrations/0007_projects.sql` im Supabase-SQL-Editor ausführ
   Aufgaben ordnest du über ⋯ → „📁 Projekt …“ zu, Notizen über die Projektauswahl neben dem Thema. Danach zeigt die Aufgabe das Projekt-Emoji.
   Aufgaben können auch an einem 🏁 Meilenstein hängen: im selben Menü unter dem Projekt oder im Projekt selbst („+ Aufgabe“ beim Meilenstein bzw. „🏁 zuordnen“). Migration: `0010_task_milestones.sql`.
   Im Projekt bearbeitest du Aufgaben und Notizen wie in der Tagesansicht (Titel, Größe, Tag, Deadline, Links, Projekt, Meilenstein).
-  Auch Notizen können an einem Meilenstein hängen (Migration `0011_note_milestones.sql`). Mit den Filter-Knöpfen im Projekt zeigst du nur Aufgaben und Notizen eines Meilensteins.
+  Auch Notizen können an einem Meilenstein hängen (Migration `0011_note_milestones.sql`). Mit den Filter-Knöpfen im Projekt zeigst du nur Aufgaben und Notizen eines Meilensteins. Notizen lassen sich zusätzlich nach Thema filtern.
   Aufgaben und Notizen verschiebst du im Projekt am Griff ⋮⋮; die Reihenfolge am Tag bleibt davon unberührt.
   Meilensteine und Termine bearbeitest du über ✏️ (Name, Datum, bei Terminen die Uhrzeit).
 - Meilensteine und Projekttermine erscheinen unter „Termine“ auf der Tagesseite, in der Woche und im Monat (🏁 / 📌).
