@@ -147,6 +147,7 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
   const [editingName, setEditingName] = useState(false);
   /** null = alles, "none" = ohne Meilenstein, sonst die ID des Meilensteins */
   const [filter, setFilter] = useState<string | null>(null);
+  const [editItemId, setEditItemId] = useState<string | null>(null);
   const [newNoteId, setNewNoteId] = useState<string | null>(null);
 
   if (project === undefined) return null;
@@ -207,6 +208,9 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
         <ol className="relative mb-3 flex flex-col gap-1 border-l-2 border-orange-500/30 pl-4">
           {items?.map((i) => (
             <li key={i.id}>
+              {editItemId === i.id ? (
+                <EditItem item={i} onClose={() => setEditItemId(null)} />
+              ) : (
               <div className={`relative flex items-center gap-2 text-sm ${i.done || i.day < t ? "text-neutral-400" : ""}`}>
               <span aria-hidden className="absolute -left-[25px] flex h-4 w-4 items-center justify-center rounded-full bg-white text-xs dark:bg-neutral-950">
                 {ITEM_EMOJI[i.kind]}
@@ -224,7 +228,23 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
                 {formatDayShort(i.day)}
               </button>
               {i.time && <span className="tabular-nums text-neutral-500">{i.time}</span>}
-              <span className={`min-w-0 flex-1 [overflow-wrap:anywhere] ${i.done ? "line-through" : ""}`}>{i.title}</span>
+              <button
+                type="button"
+                onClick={() => setEditItemId(i.id)}
+                title="Bearbeiten"
+                className={`min-w-0 flex-1 text-left [overflow-wrap:anywhere] hover:underline ${i.done ? "line-through" : ""}`}
+              >
+                {i.title}
+              </button>
+              <button
+                type="button"
+                onClick={() => setEditItemId(i.id)}
+                aria-label={`${i.title} bearbeiten`}
+                title="Name, Datum … bearbeiten"
+                className="rounded-md px-1 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              >
+                ✏️
+              </button>
               <button
                 type="button"
                 onClick={() => void removeProjectItem(i.id)}
@@ -234,6 +254,7 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
                 ×
               </button>
               </div>
+              )}
               {i.kind === "milestone" && !active && (
                 <MilestoneTasks
                   milestone={i}
@@ -381,6 +402,43 @@ function MilestoneTasks({
         />
       )}
     </div>
+  );
+}
+
+/** Meilenstein oder Termin bearbeiten: Name, Datum, bei Terminen auch die Uhrzeit. */
+function EditItem({ item, onClose }: { item: ProjectItem; onClose: () => void }) {
+  const [title, setTitle] = useState(item.title);
+  const [day, setDay] = useState(item.day);
+  const [time, setTime] = useState(item.time ?? "");
+  const field = "rounded-lg border border-neutral-300 bg-transparent px-2 py-1 text-sm outline-none focus:border-orange-500 dark:border-neutral-700";
+  return (
+    <form
+      className="my-1 flex flex-wrap items-center gap-2 rounded-xl border border-orange-400/60 p-2"
+      onKeyDown={(e) => e.key === "Escape" && onClose()}
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (!title.trim() || !day) return;
+        await updateProjectItem(item.id, { title: title.trim(), day, ...(item.kind === "event" ? { time: time || null } : {}) });
+        onClose();
+      }}
+    >
+      <span aria-hidden>{ITEM_EMOJI[item.kind]}</span>
+      <input autoFocus value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Name" maxLength={200} className={`min-w-0 flex-1 basis-48 ${field}`} />
+      <input type="date" value={day} onChange={(e) => setDay(e.target.value)} aria-label="Datum" className={field} />
+      {item.kind === "event" && (
+        <input type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-label="Uhrzeit (optional)" className={field} />
+      )}
+      <button
+        type="submit"
+        disabled={!title.trim() || !day}
+        className="rounded-lg bg-orange-600 px-3 py-1 text-sm font-medium text-white hover:bg-orange-700 disabled:opacity-40"
+      >
+        Speichern
+      </button>
+      <button type="button" onClick={onClose} className="rounded-lg px-2 py-1 text-sm text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800">
+        Abbrechen
+      </button>
+    </form>
   );
 }
 
