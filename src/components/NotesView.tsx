@@ -272,7 +272,7 @@ function TopicHeading({
       count === 1
         ? "Die Notiz bleibt erhalten und landet unter „Ohne Thema“."
         : `Die ${count} Notizen bleiben erhalten und landen unter „Ohne Thema“.`;
-    if (!confirm(`Thema „${name}“ löschen?\n${what}`)) return;
+    if (!confirm(`Thema „${name}“ löschen?\n${what}\nAufgaben mit diesem Thema bleiben ebenfalls, nur ohne Thema.`)) return;
     await deleteTopic(id);
     onGone();
   }

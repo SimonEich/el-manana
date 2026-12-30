@@ -11,7 +11,7 @@ const links = z
   .array(z.object({ url: z.string().max(2000).regex(/^https?:\/\//i, "Nur http(s)-Adressen"), label: z.string().max(80).optional().describe("Kurzer Name für den Button") }))
   .max(20);
 
-const INSTRUCTIONS = `El Mañana ist die Tagesplanung des Nutzers: pro Tag höchstens 3 Hauptaufgaben ("3 Main Tasks"), dazu Notizen mit Themen.
+const INSTRUCTIONS = `El Mañana ist die Tagesplanung des Nutzers: pro Tag höchstens 3 Hauptaufgaben ("3 Main Tasks"), dazu Notizen. Aufgaben und Notizen können ein Thema haben (topic).
 Regeln:
 - Ein Tag hat max. 3 Aufgaben. Was nicht passt, gehört ins Backlog (day = null).
 - Größen: S = klein (unter 1 Std.), M = mittel (ca. halber Tag), L = groß (fast ganzer Tag). Schätze fehlende Größen selbst und setze sie mit update_task.
@@ -75,8 +75,8 @@ export function mcpHandlerFor(userId: string) {
           run(async (ctx) => {
             const tasks = (await data.tasksBetween(ctx, from, to)).filter((t) => status === "all" || t.status === status);
             return {
-              aufgaben: tasks.map(data.view),
-              backlog: include_backlog ? (await data.backlog(ctx)).map(data.view) : undefined,
+              aufgaben: await data.taskViews(ctx, tasks),
+              backlog: include_backlog ? await data.taskViews(ctx, await data.backlog(ctx)) : undefined,
             };
           }),
       );
@@ -102,30 +102,32 @@ export function mcpHandlerFor(userId: string) {
             size: size.optional(),
             project_id: id.optional().describe("Projekt, zu dem die Aufgabe gehört"),
             milestone_id: id.optional().describe("Meilenstein, an dem die Aufgabe hängt (bringt sein Projekt mit)"),
+            topic: z.string().max(100).optional().describe("Thema (dieselben Themen wie bei den Notizen)"),
             deadline: date.optional().describe("Bis wann die Aufgabe erledigt sein muss"),
             links: links.optional().describe("Links, werden als Buttons angezeigt (nicht in den Titel schreiben)"),
           }),
         },
-        ({ title, day, size: s, project_id, milestone_id, deadline, links: l }) =>
-          run((ctx) => data.createTask(ctx, title, day ?? null, s ?? null, project_id ?? null, deadline ?? null, l, milestone_id ?? null)),
+        ({ title, day, size: s, project_id, milestone_id, topic, deadline, links: l }) =>
+          run((ctx) => data.createTask(ctx, title, day ?? null, s ?? null, project_id ?? null, deadline ?? null, l, milestone_id ?? null, topic ?? null)),
       );
 
       server.registerTool(
         "update_task",
         {
           title: "Aufgabe ändern",
-          description: "Titel umformulieren, Größe (S/M/L) setzen, Status ändern (open/done) oder Deadline setzen (null entfernt sie).",
+          description: "Titel umformulieren, Größe (S/M/L) setzen, Status ändern (open/done), Thema oder Deadline setzen (null entfernt sie).",
           inputSchema: z.object({
             id,
             title: z.string().min(1).max(300).optional(),
             size: size.nullable().optional(),
             status: z.enum(["open", "done"]).optional(),
+            topic: z.string().max(100).nullable().optional().describe("Thema; null oder \"\" entfernt es"),
             deadline: date.nullable().optional().describe("Bis wann die Aufgabe erledigt sein muss; null entfernt die Deadline"),
             links: links.optional().describe("Ersetzt alle Links der Aufgabe; [] entfernt sie"),
           }),
         },
-        ({ id: taskId, title, size: s, status, deadline, links: l }) =>
-          run((ctx) => data.updateTask(ctx, taskId, { title, size: s, status, deadline, links: l })),
+        ({ id: taskId, title, size: s, status, topic, deadline, links: l }) =>
+          run((ctx) => data.updateTask(ctx, taskId, { title, size: s, status, topic, deadline, links: l })),
       );
 
       server.registerTool(

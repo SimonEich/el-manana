@@ -41,7 +41,7 @@ async function freeSlot(day: string): Promise<number | null> {
  * Legt eine Aufgabe an. Ist der Tag voll (3 Aufgaben), landet sie im Backlog.
  * Rückgabe: wo die Aufgabe gelandet ist.
  */
-export async function addTask(title: string, day: string | null, projectId: string | null = null, milestoneId: string | null = null): Promise<"day" | "backlog"> {
+export async function addTask(title: string, day: string | null, projectId: string | null = null, milestoneId: string | null = null, topicId: string | null = null): Promise<"day" | "backlog"> {
   const { text: clean, links } = splitLinks(title); // Adressen im Titel werden zu Link-Buttons
   if (!clean) return "backlog";
   return db.transaction("rw", db.tasks, async () => {
@@ -60,6 +60,7 @@ export async function addTask(title: string, day: string | null, projectId: stri
       position: Date.now(),
       project_id: projectId,
       ...(milestoneId ? { milestone_id: milestoneId } : {}),
+      ...(topicId ? { topic_id: topicId } : {}),
       ...(links.length ? { links } : {}),
       deleted_at: null,
       ...stamp(),
@@ -167,7 +168,7 @@ export async function ensureTopic(name: string): Promise<string | null> {
 
 /**
  * Thema umbenennen. Gibt es den neuen Namen schon als anderes Thema,
- * werden beide zusammengeführt (Notizen wandern ins bestehende Thema).
+ * werden beide zusammengeführt (Notizen und Aufgaben wandern ins bestehende Thema).
  */
 export async function renameTopic(id: string, name: string): Promise<"renamed" | "merged" | "unchanged"> {
   const clean = name.trim();
@@ -176,7 +177,7 @@ export async function renameTopic(id: string, name: string): Promise<"renamed" |
   if (!clean || !self || clean === self.name) return "unchanged";
   const other = topics.find((t) => t.id !== id && t.name.toLowerCase() === clean.toLowerCase());
   if (other) {
-    await moveNotesToTopic(id, other.id);
+    await moveToTopic(id, other.id);
     await db.topics.update(id, { deleted_at: nowIso(), ...stamp() });
     requestSync();
     return "merged";
@@ -186,17 +187,19 @@ export async function renameTopic(id: string, name: string): Promise<"renamed" |
   return "renamed";
 }
 
-/** Thema löschen. Die Notizen bleiben erhalten und haben danach kein Thema mehr. */
+/** Thema löschen. Notizen und Aufgaben bleiben erhalten und haben danach kein Thema mehr. */
 export async function deleteTopic(id: string) {
-  await moveNotesToTopic(id, null);
+  await moveToTopic(id, null);
   await db.topics.update(id, { deleted_at: nowIso(), ...stamp() });
   requestSync();
 }
 
-async function moveNotesToTopic(fromId: string, toId: string | null) {
+async function moveToTopic(fromId: string, toId: string | null) {
   const notes = await db.notes.where("user_id").equals(uid()).filter((n) => n.topic_id === fromId).toArray();
-  await db.transaction("rw", db.notes, async () => {
+  const tasks = await db.tasks.where("user_id").equals(uid()).filter((t) => t.topic_id === fromId).toArray();
+  await db.transaction("rw", db.notes, db.tasks, async () => {
     for (const n of notes) await db.notes.update(n.id, { topic_id: toId, ...stamp() });
+    for (const t of tasks) await db.tasks.update(t.id, { topic_id: toId, ...stamp() });
   });
 }
 
@@ -841,6 +844,11 @@ export async function notesForProject(projectId: string): Promise<Note[]> {
 /** Projekt und Meilenstein gehören zusammen: ein anderes Projekt löst den alten Meilenstein. */
 export async function setTaskProject(id: string, projectId: string | null, milestoneId: string | null = null) {
   await db.tasks.update(id, { project_id: projectId, milestone_id: milestoneId, ...stamp() });
+  requestSync();
+}
+
+export async function setTaskTopic(id: string, topicId: string | null) {
+  await db.tasks.update(id, { topic_id: topicId, ...stamp() });
   requestSync();
 }
 

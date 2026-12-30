@@ -41,6 +41,8 @@ export interface Task extends SyncFields {
   project_id?: string | null;
   /** Meilenstein im selben Projekt; ein gelöschter Meilenstein zählt wie keiner */
   milestone_id?: string | null;
+  /** dieselben Themen wie bei den Notizen */
+  topic_id?: string | null;
   /** YYYY-MM-DD, bis wann die Aufgabe erledigt sein muss */
   deadline?: string | null;
   links?: Link[] | null;

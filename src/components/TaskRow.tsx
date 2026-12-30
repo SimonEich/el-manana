@@ -2,15 +2,18 @@
 
 import { useLiveQuery } from "dexie-react-hooks";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ProjectItem, Task, TaskSize } from "@/lib/db";
+import type { ProjectItem, Task, TaskSize, Topic } from "@/lib/db";
 import { addDays, formatDayShort, today } from "@/lib/dates";
-import { allProjects, deleteTask, milestonesForProject, moveTask, setTaskDeadline, setTaskLinks, setTaskProject, setTaskSize, setTaskTitle, toggleTask } from "@/lib/repo";
+import { allProjects, allTopics, deleteTask, ensureTopic, milestonesForProject, moveTask, setTaskDeadline, setTaskLinks, setTaskProject, setTaskSize, setTaskTitle, setTaskTopic, toggleTask } from "@/lib/repo";
 import { linksIn } from "@/lib/links";
 import { LinkButtons, LinkEditor } from "./Links";
 import type { DragProps } from "./SortableList";
 import { useDismiss } from "./useDismiss";
 
 const SIZES: TaskSize[] = ["S", "M", "L"];
+const CHIP =
+  "rounded-md bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-600 focus-within:ring-2 focus-within:ring-orange-500/40 hover:ring-2 hover:ring-orange-500/40 dark:bg-neutral-800 dark:text-neutral-300";
+const NEW_TOPIC = "__neu__";
 
 export default function TaskRow({
   task,
@@ -43,6 +46,9 @@ export default function TaskRow({
     [task.project_id],
   );
   const milestone = milestones?.find((m) => m.id === task.milestone_id);
+  const topics = useLiveQuery(() => allTopics(), []);
+  const topic = topics?.find((x) => x.id === task.topic_id);
+  const [newTopic, setNewTopic] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLTextAreaElement>(null);
 
@@ -146,18 +152,31 @@ export default function TaskRow({
               label="Tag wählen"
               onPick={(d) => void move(d)}
               title={task.day ? "Auf einen anderen Tag legen" : "Auf einen Tag legen"}
-              className="rounded-md bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-600 focus-within:ring-2 focus-within:ring-orange-500/40 hover:ring-2 hover:ring-orange-500/40 dark:bg-neutral-800 dark:text-neutral-300"
+              className={CHIP}
             >
               {task.day ? `📅 ${formatDayShort(task.day)}` : "📥 Backlog"}
             </DayPicker>
             {milestones && milestones.length > 0 && (
               <MilestoneSelect task={task} milestones={milestones} current={milestone} />
             )}
+            <TopicSelect task={task} topics={topics ?? []} current={topic} onNew={() => setNewTopic(true)} className={CHIP}>
+              🏷️ {topic?.name ?? "Thema"}
+            </TopicSelect>
             {task.deadline && <DeadlineChip taskId={task.id} deadline={task.deadline} done={done} />}
           </div>
         ) : (
-          task.deadline && <DeadlineChip taskId={task.id} deadline={task.deadline} done={done} />
+          (topic || task.deadline) && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {topic && (
+                <TopicSelect task={task} topics={topics ?? []} current={topic} onNew={() => setNewTopic(true)} className={CHIP}>
+                  🏷️ {topic.name}
+                </TopicSelect>
+              )}
+              {task.deadline && <DeadlineChip taskId={task.id} deadline={task.deadline} done={done} />}
+            </div>
+          )
         )}
+        {newTopic && <NewTopicInput taskId={task.id} onClose={() => setNewTopic(false)} />}
       </div>
 
       <div className="flex shrink-0 gap-0.5" role="group" aria-label="Größe">
@@ -242,6 +261,16 @@ export default function TaskRow({
         {menuOpen && !projectMenu && !linkMenu && (
           <div className="absolute right-0 z-10 mt-1 w-44 overflow-hidden rounded-xl border border-black/10 bg-white text-sm shadow-lg dark:border-white/10 dark:bg-neutral-900">
             <MenuItem onClick={() => setProjectMenu(true)}>📁 Projekt …</MenuItem>
+            <TopicSelect
+              task={task}
+              topics={topics ?? []}
+              current={topic}
+              onNew={() => setNewTopic(true)}
+              onPicked={closeMenu}
+              className="block w-full px-3 py-2 text-left hover:bg-neutral-100 dark:hover:bg-neutral-800"
+            >
+              🏷️ {topic ? "Thema ändern" : "Thema …"}
+            </TopicSelect>
             <MenuItem onClick={() => setLinkMenu(true)}>🔗 {task.links?.length ? "Links bearbeiten" : "Link …"}</MenuItem>
             <DayPicker
               label="Deadline wählen"
@@ -359,7 +388,7 @@ function MilestoneSelect({ task, milestones, current }: { task: Task; milestones
   return (
     <label
       title={current ? "Meilenstein ändern" : "An einen Meilenstein hängen"}
-      className="relative cursor-pointer rounded-md bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-600 focus-within:ring-2 focus-within:ring-orange-500/40 hover:ring-2 hover:ring-orange-500/40 dark:bg-neutral-800 dark:text-neutral-300"
+      className={`relative cursor-pointer ${CHIP}`}
     >
       🏁 {current ? "ändern" : "zuordnen"}
       <select
@@ -376,6 +405,73 @@ function MilestoneSelect({ task, milestones, current }: { task: Task; milestones
         ))}
       </select>
     </label>
+  );
+}
+
+/** Thema einer Aufgabe wählen; „Neues Thema“ öffnet ein Eingabefeld in der Zeile. */
+function TopicSelect({
+  task,
+  topics,
+  current,
+  onNew,
+  onPicked,
+  className,
+  children,
+}: {
+  task: Task;
+  topics: Topic[];
+  current?: Topic;
+  onNew: () => void;
+  onPicked?: () => void;
+  className: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <label title={current ? "Thema ändern" : "Thema zuordnen"} className={`relative cursor-pointer [overflow-wrap:anywhere] ${className}`}>
+      {children}
+      <select
+        value={current?.id ?? ""}
+        onChange={(e) => {
+          if (e.target.value === NEW_TOPIC) onNew();
+          else void setTaskTopic(task.id, e.target.value || null);
+          onPicked?.();
+        }}
+        aria-label={`Thema für ${task.title}`}
+        className="absolute inset-0 w-full cursor-pointer opacity-0"
+      >
+        <option value="">Ohne Thema</option>
+        {topics.map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.name}
+          </option>
+        ))}
+        <option value={NEW_TOPIC}>+ Neues Thema …</option>
+      </select>
+    </label>
+  );
+}
+
+function NewTopicInput({ taskId, onClose }: { taskId: string; onClose: () => void }) {
+  const [name, setName] = useState("");
+  const cancelled = useRef(false);
+  return (
+    <input
+      autoFocus
+      value={name}
+      maxLength={100}
+      onChange={(e) => setName(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") cancelled.current = true;
+        if (e.key === "Enter" || e.key === "Escape") e.currentTarget.blur();
+      }}
+      onBlur={async () => {
+        if (!cancelled.current && name.trim()) await setTaskTopic(taskId, await ensureTopic(name));
+        onClose();
+      }}
+      placeholder="Neues Thema"
+      aria-label="Neues Thema"
+      className="w-44 max-w-full rounded-md border border-orange-400/60 bg-transparent px-2 py-0.5 text-xs outline-none"
+    />
   );
 }
 

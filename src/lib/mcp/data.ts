@@ -34,6 +34,7 @@ export interface TaskRow {
   deleted_at: string | null;
   project_id?: string | null;
   milestone_id?: string | null;
+  topic_id?: string | null;
   deadline?: string | null;
   links?: Link[] | null;
 }
@@ -141,7 +142,7 @@ async function topicNames(ctx: Ctx): Promise<Map<string, string>> {
 }
 
 /** Kompakte Darstellung einer Aufgabe für die KI. */
-export function view(t: TaskRow) {
+function view(t: TaskRow, topics: Map<string, string>) {
   return {
     id: t.id,
     titel: t.title,
@@ -153,14 +154,23 @@ export function view(t: TaskRow) {
     urspruenglich_geplant: t.origin_day && t.origin_day !== t.day ? t.origin_day : undefined,
     projekt_id: t.project_id ?? undefined,
     meilenstein_id: t.milestone_id ?? undefined,
+    thema: topics.get(t.topic_id ?? "") ?? undefined,
     deadline: t.deadline ?? undefined,
     links: linkView(t.links),
   };
 }
 
+export async function taskViews(ctx: Ctx, tasks: TaskRow[]) {
+  const topics = tasks.some((t) => t.topic_id) ? await topicNames(ctx) : new Map<string, string>();
+  return tasks.map((t) => view(t, topics));
+}
+
+const taskView = async (ctx: Ctx, task: TaskRow) => (await taskViews(ctx, [task]))[0];
+
 export async function week(ctx: Ctx, day: string) {
   const days = weekDays(day);
   const tasks = await tasksBetween(ctx, days[0], days[6]);
+  const views = await taskViews(ctx, tasks);
   const trainings = await workoutsBetween(ctx, days[0], days[6]).catch(() => [] as WorkoutRow[]);
   const meditated = await meditationsBetween(ctx, days[0], days[6]).catch(() => [] as MeditationRow[]);
   const places = await locationsBetween(ctx, days[0], days[6]).catch(() => [] as LocationRow[]);
@@ -171,12 +181,12 @@ export async function week(ctx: Ctx, day: string) {
     von: days[0],
     bis: days[6],
     tage: days.map((d) => {
-      const list = tasks.filter((t) => t.day === d);
+      const list = views.filter((t) => t.tag === d);
       return {
         datum: d,
         wochenende: isWeekend(d),
         freie_plaetze: MAX_PER_DAY - list.length,
-        aufgaben: list.map(view),
+        aufgaben: list,
         training: (() => {
           const w = trainings.find((t) => t.day === d);
           return w ? workoutView(w) : null;
@@ -208,8 +218,8 @@ export async function overview(ctx: Ctx, day: string) {
   return {
     heute: day,
     woche: w,
-    offen_aus_vorwoche: previous.map(view),
-    backlog: bl.map(view),
+    offen_aus_vorwoche: await taskViews(ctx, previous),
+    backlog: await taskViews(ctx, bl),
     regeln:
       "Max. 3 Aufgaben pro Tag. Größen: S = unter 1 Std., M = halber Tag, L = fast ganzer Tag. " +
       "Wochenenden nur auf ausdrücklichen Wunsch verplanen.",
@@ -301,11 +311,13 @@ export async function createTask(
   deadline: string | null = null,
   extraLinks: Link[] = [],
   milestoneId: string | null = null,
+  topic: string | null = null,
 ) {
   const split = splitLinks(title);
   const links = mergeLinks(extraLinks, split.links);
   if (milestoneId) projectId = (await getMilestone(ctx, milestoneId, projectId)).project_id;
   else if (projectId) await getProjectRow(ctx, projectId);
+  const topicId = topic?.trim() ? await ensureTopic(ctx, topic) : null;
   const id = crypto.randomUUID();
   const base = {
     id,
@@ -322,6 +334,7 @@ export async function createTask(
     deleted_at: null,
     ...(projectId ? { project_id: projectId } : {}),
     ...(milestoneId ? { milestone_id: milestoneId } : {}),
+    ...(topicId ? { topic_id: topicId } : {}),
     ...(deadline ? { deadline } : {}),
     ...(links.length ? { links } : {}),
   };
@@ -337,18 +350,19 @@ export async function createTask(
     }
   }
   await ctx.log("tasks", id, null, task, `Aufgabe angelegt: ${task.title}`);
-  return { aufgabe: view(task), hinweis: note };
+  return { aufgabe: await taskView(ctx, task), hinweis: note };
 }
 
 export async function updateTask(
   ctx: Ctx,
   id: string,
-  changes: { title?: string; size?: Size | null; status?: "open" | "done"; deadline?: string | null; links?: Link[] },
+  changes: { title?: string; size?: Size | null; status?: "open" | "done"; deadline?: string | null; links?: Link[]; topic?: string | null },
 ) {
   const before = await getTask(ctx, id);
   const patch: Partial<TaskRow> = { updated_at: now() };
   if (changes.deadline !== undefined) patch.deadline = changes.deadline;
   if (changes.links !== undefined) patch.links = changes.links;
+  if (changes.topic !== undefined) patch.topic_id = changes.topic?.trim() ? await ensureTopic(ctx, changes.topic) : null;
   if (changes.title !== undefined) {
     const split = splitLinks(changes.title);
     patch.title = split.text;
@@ -362,15 +376,15 @@ export async function updateTask(
   const { data, error } = await ctx.db.from("tasks").update(patch).eq("user_id", ctx.userId).eq("id", id).select("*").single();
   if (error) throw error;
   await ctx.log("tasks", id, before, data, `Aufgabe geändert: ${before.title}`);
-  return view(data as TaskRow);
+  return taskView(ctx, data as TaskRow);
 }
 
 export async function moveTask(ctx: Ctx, id: string, day: string | null) {
   const before = await getTask(ctx, id);
-  if (before.day === day) return view(before);
+  if (before.day === day) return taskView(ctx, before);
   const after = await placeTask(ctx, before, day);
   await ctx.log("tasks", id, before, after, `Aufgabe verschoben: ${before.title} → ${day ?? "Backlog"}`);
-  return view(after);
+  return taskView(ctx, after);
 }
 
 export async function deleteTask(ctx: Ctx, id: string) {
@@ -1096,7 +1110,7 @@ export async function projectDetail(ctx: Ctx, id: string) {
         aufgaben: own.length ? `${own.filter((t) => t.status === "done").length} / ${own.length} erledigt` : undefined,
       };
     }),
-    aufgaben: ((tasks ?? []) as TaskRow[]).map(view),
+    aufgaben: await taskViews(ctx, (tasks ?? []) as TaskRow[]),
     notizen: (notes ?? [])
       .filter((n) => !n.archived_at)
       .map((n) => ({ id: n.id, tag: n.day, meilenstein_id: n.milestone_id ?? undefined, auszug: String(n.content).slice(0, 300) })),

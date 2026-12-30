@@ -2,7 +2,7 @@
 
 import { useLiveQuery } from "dexie-react-hooks";
 import { useState } from "react";
-import type { Note, Project, ProjectItem, ProjectItemKind, Task } from "@/lib/db";
+import type { Project, ProjectItem, ProjectItemKind, Task } from "@/lib/db";
 import { formatDayShort, today } from "@/lib/dates";
 import {
   addNote,
@@ -148,7 +148,7 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
   const [editingName, setEditingName] = useState(false);
   /** null = alles, "none" = ohne Meilenstein, sonst die ID des Meilensteins */
   const [filter, setFilter] = useState<string | null>(null);
-  /** Thema der Notizen: null = alle, "none" = ohne Thema, sonst die ID */
+  /** Thema: null = alle, "none" = ohne Thema, sonst die ID */
   const [topicFilter, setTopicFilter] = useState<string | null>(null);
   const topics = useLiveQuery(() => allTopics(), []);
   const [editItemId, setEditItemId] = useState<string | null>(null);
@@ -170,15 +170,18 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
   const milestoneOf = (x: { milestone_id?: string | null }) => (x.milestone_id && milestoneIds.has(x.milestone_id) ? x.milestone_id : "none");
   const active = filter && (milestoneIds.has(filter) || (filter === "none" && milestones.length > 0)) ? filter : null;
   const activeMilestone = milestones.find((m) => m.id === active);
-  const inFilter = (x: { milestone_id?: string | null }) => !active || milestoneOf(x) === active;
+  // Nur Themen, die in diesem Projekt vorkommen; gelöschte Themen zählen wie keines.
+  const usedTopics = (topics ?? []).filter((x) => notes?.some((n) => n.topic_id === x.id) || tasks?.some((k) => k.topic_id === x.id));
+  const topicOf = (n: { topic_id?: string | null }) => (usedTopics.some((x) => x.id === n.topic_id) ? n.topic_id! : "none");
+  const activeTopic = topicFilter && (topicFilter === "none" ? usedTopics.length > 0 : usedTopics.some((x) => x.id === topicFilter)) ? topicFilter : null;
+  const filtered = Boolean(active || activeTopic);
+  const newTopicId = activeTopic === "none" ? null : activeTopic;
+  const inFilter = (x: { milestone_id?: string | null; topic_id?: string | null }) =>
+    (!active || milestoneOf(x) === active) && (!activeTopic || topicOf(x) === activeTopic);
   const countedTasks = (tasks ?? []).filter(inFilter);
   // Ohne Filter stehen Aufgaben mit Meilenstein oben beim Meilenstein.
-  const listedTasks = active ? countedTasks : countedTasks.filter((x) => milestoneOf(x) === "none");
-  // Nur Themen, die in diesem Projekt vorkommen; gelöschte Themen zählen wie keines.
-  const usedTopics = (topics ?? []).filter((x) => notes?.some((n) => n.topic_id === x.id));
-  const topicOf = (n: Note) => (usedTopics.some((x) => x.id === n.topic_id) ? n.topic_id! : "none");
-  const activeTopic = topicFilter && (topicFilter === "none" ? usedTopics.length > 0 : usedTopics.some((x) => x.id === topicFilter)) ? topicFilter : null;
-  const shownNotes = (notes ?? []).filter((n) => inFilter(n) && (!activeTopic || topicOf(n) === activeTopic));
+  const listedTasks = filtered ? countedTasks : countedTasks.filter((x) => milestoneOf(x) === "none");
+  const shownNotes = (notes ?? []).filter(inFilter);
 
   return (
     <div className="flex flex-col gap-6">
@@ -263,7 +266,7 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
               </button>
               </div>
               )}
-              {i.kind === "milestone" && !active && (
+              {i.kind === "milestone" && !filtered && (
                 <MilestoneTasks
                   milestone={i}
                   tasks={(tasks ?? []).filter((x) => x.milestone_id === i.id)}
@@ -289,7 +292,6 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
           {usedTopics.length > 0 && (
             <FilterChips
               title="Thema"
-              hint="nur Notizen"
               active={activeTopic}
               onChange={setTopicFilter}
               options={[...usedTopics.map((x) => ({ key: x.id, label: `🏷️ ${x.name}` })), { key: "none", label: "Ohne Thema" }]}
@@ -303,6 +305,7 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
         <h3 className="mb-2 text-sm font-semibold uppercase tracking-wide text-neutral-500">
           ✅ Aufgaben <span className="font-normal normal-case text-neutral-400">{countedTasks.filter((x) => x.status === "done").length} / {countedTasks.length} erledigt</span>
         </h3>
+        {filtered && tasks && listedTasks.length === 0 && <p className="mb-2 text-sm text-neutral-400">Keine Aufgaben für diesen Filter.</p>}
         <ProjectTasks projectId={id} tasks={listedTasks} onOpenDay={onOpenDay} />
         {listedTasks.length < countedTasks.length && (
           <p className="mt-1 text-xs text-neutral-500">
@@ -311,7 +314,7 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
         )}
         <QuickAdd
           placeholder={activeMilestone ? `Aufgabe für „${activeMilestone.title}“ (landet im Backlog)` : "Aufgabe hinzufügen (landet im Backlog)"}
-          onAdd={(title) => addTask(title, null, id, activeMilestone?.id)}
+          onAdd={(title) => addTask(title, null, id, activeMilestone?.id, newTopicId)}
         />
       </section>
 
@@ -321,14 +324,14 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
           <h3 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">📝 Notizen</h3>
           <button
             type="button"
-            onClick={async () => setNewNoteId(await addNote(t, activeTopic === "none" ? null : activeTopic, id, activeMilestone?.id))}
+            onClick={async () => setNewNoteId(await addNote(t, newTopicId, id, activeMilestone?.id))}
             className="text-sm text-orange-700 hover:underline dark:text-orange-400"
           >
             + Notiz
           </button>
         </div>
         {notes && shownNotes.length === 0 && (
-          <p className="text-sm text-neutral-400">{active || activeTopic ? "Keine Notizen für diesen Filter." : "Noch keine Notizen zugeordnet."}</p>
+          <p className="text-sm text-neutral-400">{filtered ? "Keine Notizen für diesen Filter." : "Noch keine Notizen zugeordnet."}</p>
         )}
         <SortableList
           items={shownNotes}
@@ -350,23 +353,18 @@ function ProjectDetail({ id, onBack, onOpenDay }: { id: string; onBack: () => vo
 /** Filterzeile; ein zweiter Klick auf den aktiven Filter hebt ihn auf. */
 function FilterChips({
   title,
-  hint,
   active,
   onChange,
   options,
 }: {
   title: string;
-  hint?: string;
   active: string | null;
   onChange: (key: string | null) => void;
   options: { key: string; label: string }[];
 }) {
   return (
     <div role="group" aria-label={`Nach ${title} filtern`}>
-      <div className="mb-1 text-xs text-neutral-500">
-        {title}
-        {hint && ` (${hint})`}
-      </div>
+      <div className="mb-1 text-xs text-neutral-500">{title}</div>
       <div className="flex flex-wrap gap-1.5">
         {[{ key: null, label: "Alle" }, ...options].map(({ key, label }) => (
           <button
